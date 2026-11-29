@@ -1,4 +1,4 @@
-import type { Run, WorkflowTemplate, DirectoryMember } from "./workflowTypes";
+import type { Run, WorkflowTemplate, DirectoryMember, EngineCounter } from "./workflowTypes";
 export type Role = 'admin' | 'operator' | 'viewer';
 export const departments = ['application', 'testbench', 'electronics'] as const;
 export type Department = typeof departments[number];
@@ -94,6 +94,7 @@ export interface Snapshot {
   events: StatusEvent[];
   members: Profile[];
   workflowRuns: Run[];
+  engineCounters: EngineCounter[];
   workflowTemplates: WorkflowTemplate[];
   directory: DirectoryMember[];
 }

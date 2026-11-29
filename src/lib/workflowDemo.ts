@@ -1,6 +1,6 @@
 import type { BenchStatus, ChecklistKind, Profile } from './types';
 import { workflowSeed } from './workflowSeed';
-import { allResolved, isOpen, validateSetup, validateTemplate, type Run, type Setup, type TemplatePoint, type WorkflowTemplate } from './workflowTypes';
+import { allResolved, isOpen, validateSetup, validateTemplate, batchChecklist, draftMatches, validateCounterSetup, validateFinalHours, validEngineHours, isEngineMotor, type EngineCounter, type EngineMotor, type ChecklistDraft, type ChecklistStage, type Run, type Setup, type TemplatePoint, type WorkflowTemplate } from './workflowTypes';
 const copy = <T>(x:T):T => JSON.parse(JSON.stringify(x));
 const now = () => new Date().toISOString();
 const id = () => globalThis.crypto?.randomUUID?.() ?? `demo-${Date.now()}-${Math.random()}`;
@@ -9,7 +9,35 @@ export type ActionData = { setup?: Setup; point_id?: string; checked?: boolean; 
 export class DemoWorkflow {
   templates: WorkflowTemplate[] = copy(workflowSeed);
   runs: Run[] = [];
+  engineCounters: EngineCounter[] = ['OEM','GEN1'].map(motor=>({motor:motor as EngineMotor,hours:null,updated_at:null,updated_name:null}));
+  correctEngineHours(actor:Profile, motor:EngineMotor, expected:number|null, hours:number, reason:string) {
+    if(!actor.is_active||actor.role!=='admin')throw Error('Csak adminisztrátori jogosultsággal módosítható.');
+    if(this.active())throw Error('Aktív járatás közben nem módosítható.');
+    const c=this.engineCounters.find(c=>c.motor===motor);
+    if(!c||!validEngineHours(hours)||!reason.trim()||reason.length>500)throw Error('Érvénytelen üzemóra vagy indoklás.');
+    if(c.hours!==expected)throw Error('A számláló időközben változott.');
+    Object.assign(c,{hours,updated_at:now(),updated_name:actor.username});
+  }
   active() { return this.runs.find(isOpen); }
+  submitChecklist(actor:Profile, members:Profile[], bench:BenchStatus, runId:string, stage:ChecklistStage, draft:ChecklistDraft, finalHours:number|null=null) {
+    if (!actor.is_active || actor.role==='viewer') throw Error('Nincs operátori jogosultság.');
+    const r=this.active();
+    if (!r || r.id!==runId || !['preparing','shutdown'].includes(stage) || !draftMatches(draft,r,stage)) throw Error('A járatás vagy a checklist időközben változott. Töltsd újra.');
+    if (stage==='preparing' && bench!=='idle') throw Error('A fékpad nem áll.');
+    const stamp=now();
+    const items=batchChecklist(stage==='preparing'?r.pre_items:r.post_items,draft.resolutions,actor,stamp);
+    if (stage==='preparing') {
+      const setup=validateSetup(r.setup,members.filter(p=>p.is_active));
+      validateCounterSetup(setup,this.engineCounters);
+      Object.assign(r,{pre_items:items,setup,stage:'ready',pre_completed_at:stamp,pre_completed_name:actor.username});
+    } else {
+      const final=validateFinalHours(r.setup.initial_hours,finalHours);
+      const c=this.engineCounters.find(c=>c.motor===r.setup.motor);
+      if(!c||!isEngineMotor(r.setup.motor))throw Error('Ismeretlen motor.');
+      Object.assign(r,{post_items:items,stage:'completed',final_hours:final,closed_at:stamp,closed_name:actor.username});
+      Object.assign(c,{hours:final,updated_at:stamp,updated_name:actor.username});
+    }
+  }
   saveTemplate(actor:Profile, kind:ChecklistKind, revision:number, items:TemplatePoint[]) {
     if (!actor.is_active || actor.role !== 'admin') throw Error('Nincs admin jogosultság.');
     const t=this.templates.find(x=>x.kind===kind)!;
@@ -23,6 +51,7 @@ export class DemoWorkflow {
     if(action==='create') {
       if(active || status!=='idle') throw Error('Új járatás csak leállított, szabad fékpadon nyitható.');
       const setup=validateSetup(data.setup!,directory);
+      validateCounterSetup(setup,this.engineCounters);
       const pre=this.templates.find(t=>t.kind==='pre_start')!, post=this.templates.find(t=>t.kind==='shutdown')!;
       const snapshot=(t:WorkflowTemplate)=>t.items.map(i=>({...i,checked_at:null,checked_by:null,checked_name:null,skipped_at:null,skipped_by:null,skipped_name:null}));
       const r:Run={id:id(),number:(this.runs[0]?.number??0)+1,stage:'preparing',setup,created_at:stamp,created_by:actor.id,created_name:actor.username,pre_revision:pre.revision,post_revision:post.revision,pre_items:snapshot(pre),post_items:snapshot(post),pre_completed_at:null,pre_completed_name:null,started_at:null,started_name:null,stopped_at:null,stopped_name:null,closed_at:null,closed_name:null,stop_fault:false};
@@ -31,7 +60,7 @@ export class DemoWorkflow {
     if(!active || active.id!==runId) throw Error('A járatás már nem aktív.');
     const r=active;
     switch(action) {
-      case 'setup': if(r.stage!=='preparing') throw Error('A setup már nem szerkeszthető.'); r.setup=validateSetup(data.setup!,directory); break;
+      case 'setup': if(r.stage!=='preparing') throw Error('A setup már nem szerkeszthető.'); {const setup=validateSetup(data.setup!,directory);validateCounterSetup(setup,this.engineCounters);r.setup=setup;} break;
       case 'tick': {
         const list=r.stage==='preparing'?r.pre_items:r.stage==='shutdown'?r.post_items:null;
         const point=list?.find(i=>i.id===data.point_id);
@@ -47,7 +76,7 @@ export class DemoWorkflow {
       case 'ready': if(r.stage!=='preparing'||!allResolved(r.pre_items)||status!=='idle') throw Error('Minden indítás előtti pontról nyilatkozni kell.'); r.setup=validateSetup(r.setup,directory); r.stage='ready';r.pre_completed_at=stamp;r.pre_completed_name=actor.username;break;
       case 'start': if(r.stage!=='ready'||status!=='idle'||!allResolved(r.pre_items)) throw Error('Az indítás előtti ellenőrzés nincs lezárva.'); r.setup=validateSetup(r.setup,directory); setStatus('running',`Járatás #${r.number} – ${r.setup.purpose}`.slice(0,500));r.stage='running';r.started_at=stamp;r.started_name=actor.username;break;
       case 'stop': if(r.stage!=='running') throw Error('Nincs folyamatban járatás.'); setStatus(data.fault?'fault':'idle',`Járatás #${r.number} leállítva – checklist szükséges`); r.stage='shutdown';r.stopped_at=stamp;r.stopped_name=actor.username;r.stop_fault=!!data.fault;break;
-      case 'close': if(r.stage!=='shutdown'||!allResolved(r.post_items)) throw Error('Minden leállítási pontról nyilatkozni kell.'); r.stage='completed';r.closed_at=stamp;r.closed_name=actor.username;break;
+      case 'close': throw Error('A leállítási checklistet a záró üzemórával együtt kell menteni.');
       case 'cancel': if(r.stage!=='preparing'&&r.stage!=='ready') throw Error('Csak az előkészítés szakítható meg.'); r.stage='cancelled';r.closed_at=stamp;r.closed_name=actor.username;break;
     }
   }

@@ -932,3 +932,29 @@ body {
 .issue-detail .issue-activity-content p { margin:8px 0 0; padding:0; font-size:14px; color:var(--sz-ink); line-height:1.55; }
 .issue-comment-body { white-space:pre-wrap; overflow-wrap:anywhere; }
 @media (max-width:620px) { .issue-progress-panel { padding:14px; } .issue-progress-form { grid-template-columns:minmax(0,1fr); } .issue-progress-form .button { width:100%; min-height:48px; } .issue-progress-steps li { font-size:12px; } .issue-activity-content { padding:10px; } }
+
+/* Previous run setup prefill */
+.wf-prefill { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:14px; border:1px solid #e8c4c5; border-radius:9px; background:#fff7f7; min-width:0; }
+.wf-prefill>div { flex:1; min-width:0; }
+.wf-prefill strong { color:var(--sz-ink); font-size:14px; }
+.wf-prefill p { color:var(--sz-muted); font-size:13px; line-height:1.55; margin:5px 0 0; }
+.wf-prefill .button { flex-shrink:0; white-space:normal; }
+@media(max-width:620px){.wf-prefill{flex-direction:column;align-items:stretch;gap:12px;}.wf-prefill .button{width:100%;min-height:48px;}}
+
+/* Checklist local draft and one-request submit */
+.wf-batch-notice{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;margin:12px 0 16px;border:1px solid #dce1e7;border-radius:8px;background:#f8f9fb;}
+.wf-batch-notice>div{flex:1;min-width:0;}.wf-batch-notice strong{font-size:14px;color:var(--sz-ink);}.wf-batch-notice p{font-size:13px;line-height:1.55;color:var(--sz-muted);margin:4px 0 0;}.wf-batch-notice .button{flex-shrink:0;white-space:normal;}.wf-draft-point{color:#946017!important;font-weight:650;}
+@media(max-width:620px){.wf-batch-notice{flex-direction:column;align-items:stretch;}.wf-batch-notice .button{width:100%;}}
+
+/* Engine operating-hour counter and shutdown reading */
+.engine-hours-select{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--sz-muted);margin:7px 0;}
+.engine-hours-select select,.engine-hours-form input,.wf-engine-final input{width:100%;min-width:0;min-height:44px;background:white;border:1px solid #cfd4db;border-radius:7px;padding:9px 10px;color:var(--sz-ink);font:inherit;}
+.engine-hours-unit{font-size:.5em;font-weight:650;}
+.engine-hours-edit{margin-top:10px;white-space:normal;}
+.engine-hours-form{display:grid;gap:8px;margin-top:12px;min-width:0;}
+.engine-hours-form label,.wf-engine-final label{font-size:13px;font-weight:700;color:var(--sz-ink);}
+.wf-engine-final{margin-top:18px;border:1px solid var(--sz-border);border-radius:9px;background:#fff;padding:16px;display:grid;gap:10px;}
+.wf-engine-final h3,.wf-engine-final p{margin:0;}
+.wf-engine-hours-meta{display:flex;flex-wrap:wrap;gap:10px 20px;font-size:13px;color:var(--sz-muted);}
+.wf-hours-error{color:#b30b12;font-size:13px;}
+@media(max-width:620px){.engine-hours-form input,.wf-engine-final input{font-size:16px;}.engine-hours-edit{width:100%;}}
