@@ -74,21 +74,23 @@ export const backend = {
     if (error) err(error);
   },
   async load(profile: Profile): Promise<Snapshot> {
-    if (demoMode) return copy({ ...demo, workflowRuns: workflow.runs, workflowTemplates: workflow.templates, directory: profiles.filter(x=>x.is_active).map(x=>({id:x.id,username:x.username})), members: profile.role === 'admin' ? profiles : [] });
+    if (demoMode) return copy({ ...demo, currentDepartment: demoUser?.department ?? null, workflowRuns: workflow.runs, workflowTemplates: workflow.templates, directory: profiles.filter(x=>x.is_active).map(x=>({id:x.id,username:x.username})), members: profile.role === 'admin' ? profiles : [] });
     const q = [
       supabase!.from('bench_state').select('*').eq('id', 1).single(),
-      supabase!.from('issues').select('*').order('created_at', { ascending: false }),
       supabase!.from('status_events').select('*').order('changed_at', { ascending: false }).limit(10),
       profile.role === 'admin' ? supabase!.from('profiles').select('*').order('created_at') : Promise.resolve({ data: [], error: null }),
     ] as const;
-    const [state, issues, events, members] = await Promise.all(q);
-    const [wt, dir] = await Promise.all([supabase!.from('workflow_templates').select('*'),supabase!.rpc('workflow_member_directory')]);
+    const [state, events, members] = await Promise.all(q);
+    const [wt, dir, own] = await Promise.all([supabase!.from('workflow_templates').select('*'),supabase!.rpc('workflow_member_directory'),supabase!.from('profiles').select('department').eq('id',profile.id).single()]);
+    if(own.error) err(own.error.message);
+    const issues:Issue[]=[];
+    for(let offset=0;;offset+=100){ const page=await supabase!.from('issues').select('*').order('created_at',{ascending:false}).order('id',{ascending:false}).range(offset,offset+99); if(page.error) err(page.error.message); const rows=page.data as Issue[]; issues.push(...rows); if(rows.length<100)break; }
     if(wt.error) err(wt.error.message); if(dir.error) err(dir.error.message);
     const workflowRuns:Run[]=[];
     for(let offset=0;;offset+=100){ const page=await supabase!.from('workflow_runs').select('*').order('number',{ascending:false}).range(offset,offset+99); if(page.error) err(page.error.message); const rows=page.data as Run[]; workflowRuns.push(...rows); if(rows.length<100)break; }
-    for (const result of [state, issues, events, members]) if (result.error) err(result.error.message);
+    for (const result of [state, events, members]) if (result.error) err(result.error.message);
     return {
-      state: state.data as BenchState, issues: issues.data as Issue[],
+      state: state.data as BenchState, issues, currentDepartment: own.data?.department as Department | null,
       events: events.data as StatusEvent[], members: members.data as Profile[],
       workflowRuns, workflowTemplates: wt.data as WorkflowTemplate[], directory: dir.data as DirectoryMember[],
     };
@@ -128,10 +130,22 @@ export const backend = {
     if ('responsible_department' in patch && !isDepartment(patch.responsible_department)) return err('Érvénytelen felelős részleg.');
     if (demoMode) {
       if (!demoUser?.is_active || demoUser.role === 'viewer') return err('Nincs operátori jogosultság.');
+      if (!demo.issues.some(x => x.id === issueId && !x.deleted_at)) return err('A hibajegy nem található vagy törölt.');
       demo.issues = demo.issues.map(x => x.id === issueId ? { ...x, ...patch, updated_at: now() } : x);
       emit(); return;
     }
     const { error } = await supabase!.from('issues').update(patch).eq('id', issueId);
+    if (error) err(error.message);
+  },
+  async deleteIssue(issueId: string) {
+    if (demoMode) {
+      if (!demoUser?.is_active || demoUser.role !== 'admin') return err('Csak adminisztrátornak engedélyezett.');
+      const issue = demo.issues.find(x => x.id === issueId);
+      if (!issue || issue.deleted_at) return err('A hibajegy nem található vagy már törölt.');
+      issue.deleted_at = now(); issue.deleted_by = demoUser.id; issue.updated_at = issue.deleted_at;
+      emit(); return;
+    }
+    const { error } = await supabase!.rpc('soft_delete_issue', { p_issue_id: issueId });
     if (error) err(error.message);
   },
   async runAction(action:RunAction, runId:string|null, data:ActionData={}) {

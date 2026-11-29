@@ -32,6 +32,8 @@ export interface Issue {
   id: string;
   workflow_run_id?: string | null;
   responsible_department: Department | null;
+  deleted_at?: string | null;
+  deleted_by?: string | null;
   title: string;
   description: string;
   priority: Priority;
@@ -75,6 +77,7 @@ export interface StatusEvent {
 export interface Snapshot {
   state: BenchState;
   issues: Issue[];
+  currentDepartment?: Department | null;
   events: StatusEvent[];
   members: Profile[];
   workflowRuns: Run[];
