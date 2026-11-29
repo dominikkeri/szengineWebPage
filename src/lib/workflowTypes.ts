@@ -11,6 +11,43 @@ export const stageName: Record<WorkflowStage,string> = { preparing:'Indítás el
 export type TemplatePoint = { id: string; group: string; title: string };
 export type WorkflowTemplate = { kind: ChecklistKind; revision: number; items: TemplatePoint[] };
 export type PointResult = TemplatePoint & { checked_at: string | null; checked_by: string | null; checked_name: string | null; skipped_at?: string | null; skipped_by?: string | null; skipped_name?: string | null };
+export type ChecklistOutcome = 'pending' | 'checked' | 'skipped';
+export type ChecklistResolution = { id: string; outcome: ChecklistOutcome };
+export type ChecklistDraft = { expectedItems: PointResult[]; expectedSetup: SavedSetup; resolutions: ChecklistResolution[] };
+export type ChecklistStage = 'preparing' | 'shutdown';
+export const pointOutcome = (p: PointResult): ChecklistOutcome => p.checked_at ? 'checked' : p.skipped_at ? 'skipped' : 'pending';
+export function createChecklistDraft(run: Run, stage: ChecklistStage): ChecklistDraft {
+  const items = stage === 'preparing' ? run.pre_items : run.post_items;
+  return { expectedItems: items.map(p=>({...p})), expectedSetup:{...run.setup}, resolutions:items.map(p=>({id:p.id,outcome:pointOutcome(p)})) };
+}
+// JSON object key order is irrelevant (Postgres uses jsonb).
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return '['+value.map(canonical).join(',')+']';
+  if (value !== null && typeof value === 'object') {
+    const obj = value as Record<string,unknown>;
+    return '{'+Object.keys(obj).sort().filter(k=>obj[k]!==undefined).map(k=>JSON.stringify(k)+':'+canonical(obj[k])).join(',')+'}';
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+export const draftMatches = (draft: ChecklistDraft, run: Run, stage: ChecklistStage): boolean =>
+  run.stage===stage && canonical(draft.expectedItems)===canonical(stage==='preparing'?run.pre_items:run.post_items) && canonical(draft.expectedSetup)===canonical(run.setup);
+export function draftDirty(draft: ChecklistDraft): boolean {
+  return draft.resolutions.some((r,i)=>r.id!==draft.expectedItems[i]?.id || r.outcome!==pointOutcome(draft.expectedItems[i]));
+}
+export function batchChecklist(items: PointResult[], resolutions: ChecklistResolution[], actor: DirectoryMember, stamp: string): PointResult[] {
+  if (!Array.isArray(resolutions) || !items.length || resolutions.length!==items.length ||
+      new Set(resolutions.map(r=>r.id)).size!==items.length ||
+      resolutions.some(r=>!items.some(p=>p.id===r.id) || !['checked','skipped'].includes(r.outcome))) {
+    throw Error('Minden pontról pontosan egyszer nyilatkozni kell.');
+  }
+  const outcomes = new Map(resolutions.map(r=>[r.id,r.outcome]));
+  return items.map(p=>{
+    const outcome=outcomes.get(p.id);
+    // Keep previously stored actor/time for unchanged resolutions.
+    if (outcome===pointOutcome(p) && (!!p.checked_at!==!!p.skipped_at)) return {...p};
+    return {...p,checked_at:outcome==='checked'?stamp:null,checked_by:outcome==='checked'?actor.id:null,checked_name:outcome==='checked'?actor.username:null,skipped_at:outcome==='skipped'?stamp:null,skipped_by:outcome==='skipped'?actor.id:null,skipped_name:outcome==='skipped'?actor.username:null};
+  });
+}
 export type DirectoryMember = { id: string; username: string };
 export type Run = { id: string; number: number; stage: WorkflowStage; setup: SavedSetup; created_at: string; created_by: string; created_name: string; pre_revision: number; post_revision: number; pre_items: PointResult[]; post_items: PointResult[]; pre_completed_at: string | null; pre_completed_name: string | null; started_at: string | null; started_name: string | null; stopped_at: string | null; stopped_name: string | null; closed_at: string | null; closed_name: string | null; stop_fault: boolean; };
 // Reuse configuration, never the previous run's attestations or live readings.

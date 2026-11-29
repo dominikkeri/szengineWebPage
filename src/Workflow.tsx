@@ -1,9 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Check, CheckCircle2, ClipboardCheck, ChevronDown, Plus, Power, History, X, ArrowUp, ArrowDown, AlertTriangle } from 'lucide-react';
 import { backend } from './lib/backend';
 import type { Snapshot, Profile, ChecklistKind } from './lib/types';
 import { departmentLabel } from './lib/types';
-import { allResolved, isOpen, previousSetup, setupLabels, setupOptions, stageName, type Setup, type Run, type PointResult, type TemplatePoint, type WorkflowTemplate } from './lib/workflowTypes';
+import { createChecklistDraft, draftDirty, draftMatches, pointOutcome, isOpen, previousSetup, type ChecklistDraft, type ChecklistStage, type ChecklistOutcome, type ChecklistResolution, setupLabels, setupOptions, stageName, type Setup, type Run, type PointResult, type TemplatePoint, type WorkflowTemplate } from './lib/workflowTypes';
 import type { RunAction, ActionData } from './lib/workflowDemo';
 type Props = { snap:Snapshot; user:Profile; busy:boolean; mutate:(fn:()=>Promise<unknown>)=>Promise<boolean> };
 const dt=(s:string|null)=>s?new Date(s).toLocaleString('hu-HU'):'—';
@@ -28,16 +28,63 @@ function SetupDetails({r}:{r:Run}) {return <dl className="wf-data">
   {(Object.keys(setupLabels) as (keyof typeof setupLabels)[]).map(k=><div key={k}><dt>{setupLabels[k]}</dt><dd>{r.setup[k]}</dd></div>)}
   <div><dt>Felelős</dt><dd>{r.setup.responsible_name}</dd></div><div><dt>Map</dt><dd>{r.setup.map}</dd></div><div><dt>Kezdeti üzemóra</dt><dd>{r.setup.initial_hours} h</dd></div><div><dt>Jelenlévők</dt><dd>{r.setup.attendees}</dd></div><div><dt>Indítás célja</dt><dd>{r.setup.purpose}</dd></div>
 </dl>}
-function Points({items,disabled,onTick,onSkip,history=false}:{items:PointResult[];disabled:boolean;onTick?:(id:string,checked:boolean)=>void;onSkip?:(id:string,skipped:boolean)=>void;history?:boolean}) {
-  const done=items.filter(i=>i.checked_at).length;
-  const skipped=items.filter(i=>i.skipped_at).length;
+function Points({items,disabled,onTick,onSkip,history=false,resolutions}:{items:PointResult[];disabled:boolean;onTick?:(id:string,checked:boolean)=>void;onSkip?:(id:string,skipped:boolean)=>void;history?:boolean;resolutions?:ChecklistResolution[]}) {
+  const outcomes=new Map(resolutions?.map(r=>[r.id,r.outcome]));
+  const outcome=(p:PointResult)=>outcomes.get(p.id)??pointOutcome(p);
+  const done=items.filter(i=>outcome(i)==='checked').length;
+  const skipped=items.filter(i=>outcome(i)==='skipped').length;
   const groups:{name:string;items:PointResult[]}[]=[];
   for(const item of items){const last=groups[groups.length-1];if(last?.name===item.group)last.items.push(item);else groups.push({name:item.group,items:[item]});}
-  return <div className="wf-points"><div className="wf-counts"><strong>{done} teljesítve</strong><span className="wf-skip-label">{skipped} kihagyva (N/A)</span><span>{items.length-done-skipped} függőben</span></div><div className="progress-meta"><strong>Dokumentálva</strong><span>{done+skipped}/{items.length} pont</span></div><div className="progress-track wf-progress"><div style={{width:`${items.length?100*done/items.length:0}%`}}/><div className="wf-skip-progress" style={{width:`${items.length?100*skipped/items.length:0}%`}}/></div>
+  return <div className="wf-points"><div className="wf-counts"><strong>{done} teljesítve</strong><span className="wf-skip-label">{skipped} kihagyva (N/A)</span><span>{items.length-done-skipped} függőben</span></div><div className="progress-meta"><strong>{resolutions?'Kijelölve (helyi)':'Dokumentálva'}</strong><span>{done+skipped}/{items.length} pont</span></div><div className="progress-track wf-progress"><div style={{width:`${items.length?100*done/items.length:0}%`}}/><div className="wf-skip-progress" style={{width:`${items.length?100*skipped/items.length:0}%`}}/></div>
     {!history&&<p className="muted wf-skip-help">N/A csak akkor jelölhető, ha a pont az adott konfigurációra nem alkalmazható. A szükséges, de nem ellenőrzött pont nem tekinthető teljesítettnek.</p>}
-    {groups.map((g,index)=><details className="wf-group" key={`${g.name}-${index}`} open={history?undefined:true}><summary><span className="wf-group-title">{g.name}</span><span className="wf-group-meta">{g.items.filter(i=>i.checked_at||i.skipped_at).length}/{g.items.length} <ChevronDown size={16} aria-hidden="true"/></span></summary>{g.items.map(i=><div className={`wf-point-row ${i.skipped_at?'wf-point-skipped':''}`} key={i.id}><label className={`check-item ${i.checked_at?'check-item-done':''}`}><input type="checkbox" checked={!!i.checked_at} disabled={disabled} onChange={e=>onTick?.(i.id,e.target.checked)}/><span className="custom-check"><Check size={17}/></span><span><strong>{i.title}</strong>{i.checked_at&&<small>Teljesítve · {i.checked_name} · {dt(i.checked_at)}</small>}{i.skipped_at&&<small className="wf-skip-label">Nincs bepipálva – N/A · {i.skipped_name} · {dt(i.skipped_at)}</small>}{history&&!i.checked_at&&!i.skipped_at&&<small>Nem teljesítve / nincs jelölve</small>}</span></label>{!history&&onSkip&&<button type="button" className={`button secondary wf-na ${i.skipped_at?'wf-na-selected':''}`} aria-pressed={!!i.skipped_at} aria-label={`${i.title}: ${i.skipped_at?'N/A visszavonása':'Nem alkalmazható'}`} disabled={disabled} onClick={()=>{if(i.skipped_at||window.confirm('Ez a pont valóban nem alkalmazható a jelenlegi konfigurációra (pl. nincs beépítve)?'))onSkip(i.id,!i.skipped_at);}}>{i.skipped_at?'N/A ✓':'N/A'}</button>}</div>)}</details>)}
+    {groups.map((g,index)=><details className="wf-group" key={`${g.name}-${index}`} open={history?undefined:true}><summary><span className="wf-group-title">{g.name}</span><span className="wf-group-meta">{g.items.filter(i=>outcome(i)!=='pending').length}/{g.items.length} <ChevronDown size={16} aria-hidden="true"/></span></summary>{g.items.map(i=>{
+      const checked=outcome(i)==='checked', skipped=outcome(i)==='skipped', pending=outcome(i)!==pointOutcome(i);
+      return <div className={`wf-point-row ${skipped?'wf-point-skipped':''}`} key={i.id}><label className={`check-item ${checked?'check-item-done':''}`}><input type="checkbox" checked={checked} disabled={disabled} onChange={e=>onTick?.(i.id,e.target.checked)}/><span className="custom-check"><Check size={17}/></span><span><strong>{i.title}</strong>{pending?<small className="wf-draft-point">{checked?'Teljesítve':skipped?'N/A':'Jelölés visszavonva'} · Mentésre vár</small>:<>{i.checked_at&&<small>Teljesítve · {i.checked_name} · {dt(i.checked_at)}</small>}{i.skipped_at&&<small className="wf-skip-label">Nincs bepipálva – N/A · {i.skipped_name} · {dt(i.skipped_at)}</small>}</>}{history&&!i.checked_at&&!i.skipped_at&&<small>Nem teljesítve / nincs jelölve</small>}</span></label>{!history&&onSkip&&<button type="button" className={`button secondary wf-na ${skipped?'wf-na-selected':''}`} aria-pressed={skipped} aria-label={`${i.title}: ${skipped?'N/A visszavonása':'Nem alkalmazható'}`} disabled={disabled} onClick={()=>{if(skipped||window.confirm('Ez a pont valóban nem alkalmazható a jelenlegi konfigurációra (pl. nincs beépítve)?'))onSkip(i.id,!skipped);}}>{skipped?'N/A ✓':'N/A'}</button>}</div>;
+    })}</details>)}
   </div>;
 }
+
+function BatchChecklist({run,stage,user,busy,canEdit,editing=false,mutate}:{run:Run;stage:ChecklistStage;user:Profile;busy:boolean;canEdit:boolean;editing?:boolean;mutate:Props['mutate']}) {
+  const storageKey=`szengine:checklist-draft:${user.id}:${run.id}:${stage}`;
+  const items=stage==='preparing'?run.pre_items:run.post_items;
+  const [draft,setDraft]=useState<ChecklistDraft>(()=>{
+    if(canEdit)try{
+      const cached=window.sessionStorage.getItem(storageKey);
+      if(cached){
+        const d=JSON.parse(cached) as ChecklistDraft;
+        if(Array.isArray(d.expectedItems)&&d.expectedSetup&&Array.isArray(d.resolutions)&&d.expectedItems.length===d.resolutions.length&&d.resolutions.every((r,i)=>r.id===d.expectedItems[i]?.id&&['pending','checked','skipped'].includes(r.outcome)))return d;
+      }
+    }catch{/* session storage can be unavailable */}
+    return createChecklistDraft(run,stage);
+  });
+  const dirty=draftDirty(draft);
+  const stale=!draftMatches(draft,run,stage);
+  const complete=draft.resolutions.length>0&&draft.resolutions.every(r=>r.outcome!=='pending');
+  function persist(d:ChecklistDraft){
+    setDraft(d);
+    try{if(draftDirty(d))window.sessionStorage.setItem(storageKey,JSON.stringify(d));else window.sessionStorage.removeItem(storageKey);}catch{/* keep in memory */}
+  }
+  function reset(){persist(createChecklistDraft(run,stage));}
+  function mark(id:string,outcome:ChecklistOutcome){if(!canEdit||busy||stale)return;persist({...draft,resolutions:draft.resolutions.map(r=>r.id===id?{...r,outcome}:r)});}
+  useEffect(()=>{
+    if(!dirty||!canEdit)return;
+    const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue='';};
+    window.addEventListener('beforeunload',warn);
+    return ()=>window.removeEventListener('beforeunload',warn);
+  },[dirty,canEdit]);
+  const submit=async()=>{
+    if(!canEdit||busy||stale||!complete||editing)return;
+    const ok=await mutate(()=>backend.submitChecklist(run.id,stage,draft));
+    if(ok){try{window.sessionStorage.removeItem(storageKey);}catch{/* ignore */}setDraft(createChecklistDraft(run,stage));}
+  };
+  if(!canEdit)return <Points items={items} disabled/>;
+  return <>
+    <div className="wf-batch-notice" role="status"><div><strong>{stale?'A checklist időközben megváltozott':dirty?'Nem mentett jelölések':'Helyi checklist kitöltés'}</strong><p>{stale?'Másik eszköz vagy a setup módosította a mentett adatokat. Töltsd újra a checklistet és ellenőrizd újra a pontokat.':'A pipák és az N/A jelölések az alsó lezárás gomb megnyomásakor kerülnek az adatbázisba. A piszkozat csak ezen a böngészőfülön érhető el.'}</p></div>{(stale||dirty)&&<button type="button" className="button secondary" disabled={busy} onClick={()=>{if(!dirty||window.confirm('Elveted a nem mentett jelöléseket?'))reset();}}>Jelölések újratöltése</button>}</div>
+    <Points items={stale?items:draft.expectedItems} resolutions={stale?undefined:draft.resolutions} disabled={busy||stale||editing} onTick={(id,checked)=>mark(id,checked?'checked':'pending')} onSkip={(id,skipped)=>mark(id,skipped?'skipped':'pending')}/>
+    <button className="button primary wf-full" disabled={busy||stale||editing||!complete} onClick={()=>void submit()}><CheckCircle2 size={18}/>{stage==='preparing'?'Indítás előtti ellenőrzés mentése és lezárása':'Checklist mentése és járatás lezárása'}</button>
+  </>;
+}
+
 function RunTimeline({r}:{r:Run}) {return <div className="wf-timeline">{[
   ['Előkészítés megnyitva',r.created_at,r.created_name],['Indítás előtti checklist lezárva',r.pre_completed_at,r.pre_completed_name],['Indítás rögzítve',r.started_at,r.started_name],['Leállítás rögzítve',r.stopped_at,r.stopped_name],[r.stage==='cancelled'?'Előkészítés megszakítva':'Leállítási checklist lezárva',r.closed_at,r.closed_name],
 ].map(([label,date,name])=><div key={label} className={date?'wf-event-done':''}><span>{date?<Check size={15}/>:<span className="wf-empty-dot"/>}</span><div><strong>{label}</strong><small>{date?`${dt(date)} · ${name}`:'Még nem történt meg'}</small></div></div>)}</div>}
@@ -48,18 +95,16 @@ export function Workflow({snap,user,busy,mutate,onFaultIssue}:Props & {onFaultIs
   const [creating,setCreating]=useState(false);
   const canEdit=user.role!=='viewer';
   const action=(a:RunAction,data:ActionData={})=>mutate(()=>backend.runAction(a,r?.id??null,data));
-  const mark=(point_id:string,checked:boolean)=>void action('tick',{point_id,checked});
-  const skip=(point_id:string,skipped:boolean)=>void action('skip',{point_id,skipped});
   const faultStop=async()=>{if(r&&await action('stop',{fault:true}))onFaultIssue(r);};
   return <><div className="page-heading"><div><p className="eyebrow">JÁRATÁS / ELLENŐRZÉSI PROTOKOLL</p><h1>Checklistek</h1><p className="page-sub">Minden járatás egy indítási és egy leállítási ellenőrzéssel dokumentált.</p></div></div>
     <div className="wf-notice"><AlertTriangle size={18}/><span>A felület dokumentálja a fizikai indítást és leállítást. Nem vezérli a fékpadot, nem biztonsági retesz.</span></div>
     {!r?<section className="panel wf-panel"><h2>Nincs aktív járatás</h2><p className="muted">Új járatás csak szabad, leállított fékpadon nyitható.</p>{canEdit&&snap.state.status==='idle'&&(!creating?<button className="button primary" onClick={()=>setCreating(true)}><Plus size={18}/> Új járatás</button>:<><h3>Jelenlegi setup</h3><SetupForm initial={previous.setup} prefill={previous.source ? {source:previous.source,blank:previousSetup([],user).setup} : undefined} directory={snap.directory} busy={busy} label="Járatás létrehozása" onSave={async setup=>{const ok=await action('create',{setup});if(ok)setCreating(false);return ok;}}/><button className="button secondary" onClick={()=>setCreating(false)}>Mégse</button></>)}{snap.state.status!=='idle'&&<p className="muted">A főoldalon először rögzítsd a fékpad leállított állapotát.</p>}</section>:<>
       <section className="panel wf-panel"><div className="wf-heading"><div><p className="eyebrow">JÁRATÁS #{r.number}</p><h2>{stageName[r.stage]}</h2><p className="muted">{r.setup.purpose} · {dt(r.created_at)}</p></div><span className={`wf-stage wf-${r.stage}`}>{stageName[r.stage]}</span></div><RunTimeline r={r}/></section>
       <section className="panel wf-panel"><div className="wf-heading"><h2>Jelenlegi setup</h2>{canEdit&&r.stage==='preparing'&&<button className="button secondary" disabled={busy} onClick={()=>setEditing(!editing)}>{editing?'Mégse':'Szerkesztés'}</button>}</div>{editing&&r.stage==='preparing'?<SetupForm key={r.id} initial={r.setup} directory={snap.directory} busy={busy} label="Setup mentése" onSave={async setup=>{const ok=await action('setup',{setup});if(ok)setEditing(false);return ok;}}/>:<SetupDetails r={r}/>}</section>
-      {r.stage==='preparing'&&<section className="panel wf-panel"><h2>Indítás előtti checklist</h2><Points items={r.pre_items} disabled={!canEdit||busy} onTick={mark} onSkip={canEdit?skip:undefined}/>{canEdit&&<button className="button primary wf-full" disabled={busy||editing||!allResolved(r.pre_items)} onClick={()=>void action('ready')}><CheckCircle2 size={18}/> Indítás előtti ellenőrzés lezárása</button>}</section>}
+      {r.stage==='preparing'&&<section className="panel wf-panel"><h2>Indítás előtti checklist</h2><BatchChecklist key={r.id+'-pre'} run={r} stage="preparing" user={user} busy={busy} canEdit={canEdit} editing={editing} mutate={mutate}/></section>}
       {r.stage==='ready'&&<section className="panel wf-panel"><h2>Indításra előkészítve</h2><p>Az indítás előtti checklist lezárva. A fizikai indítás megtörténtekor rögzítsd az indítást.</p>{canEdit&&<button className="button primary wf-full" disabled={busy} onClick={()=>void action('start')}><Power size={18}/> Indítás rögzítése</button>}</section>}
       {r.stage==='running'&&<section className="panel wf-panel"><h2>Járatás folyamatban</h2><p>Indítás időpontja: {dt(r.started_at)}</p>{canEdit&&<div className="wf-actions"><button className="button primary" disabled={busy} onClick={()=>void action('stop',{fault:false})}><Power size={18}/> Leállítás rögzítése</button><button className="button secondary" disabled={busy} onClick={()=>void faultStop()}>Hiba miatti leállítás</button></div>}</section>}
-      {r.stage==='shutdown'&&<section className="panel wf-panel"><h2>Leállítási checklist</h2>{r.stop_fault&&<div className="wf-notice"><AlertTriangle size={18}/><span>Hiba miatti leállítás. {snap.issues.some(i=>i.workflow_run_id===r.id)?"Kapcsolt hibajegy rögzítve.":"Még nincs kapcsolt hibajegy."}</span>{canEdit&&<button className="button secondary" onClick={()=>onFaultIssue(r)}>Hibajegy felvétele</button>}</div>}<p className="muted">A következő járatás csak ennek lezárása után nyitható.</p><Points items={r.post_items} disabled={!canEdit||busy} onTick={mark} onSkip={canEdit?skip:undefined}/>{canEdit&&<button className="button primary wf-full" disabled={busy||!allResolved(r.post_items)} onClick={()=>void action('close')}><CheckCircle2 size={18}/> Járatás lezárása</button>}</section>}
+      {r.stage==='shutdown'&&<section className="panel wf-panel"><h2>Leállítási checklist</h2>{r.stop_fault&&<div className="wf-notice"><AlertTriangle size={18}/><span>Hiba miatti leállítás. {snap.issues.some(i=>i.workflow_run_id===r.id)?"Kapcsolt hibajegy rögzítve.":"Még nincs kapcsolt hibajegy."}</span>{canEdit&&<button className="button secondary" onClick={()=>onFaultIssue(r)}>Hibajegy felvétele</button>}</div>}<p className="muted">A következő járatás csak ennek lezárása után nyitható.</p><BatchChecklist key={r.id+'-post'} run={r} stage="shutdown" user={user} busy={busy} canEdit={canEdit} mutate={mutate}/></section>}
       {canEdit&&['preparing','ready'].includes(r.stage)&&<button className="button secondary wf-cancel" disabled={busy} onClick={()=>{if(window.confirm('Biztosan megszakítod az előkészítést? A naplóban megmarad.'))void action('cancel');}}><X size={18}/> Előkészítés megszakítása</button>}
     </>}
   </>;

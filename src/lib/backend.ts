@@ -1,5 +1,5 @@
 import { DemoWorkflow, type RunAction, type ActionData } from './workflowDemo';
-import type { Run, WorkflowTemplate, DirectoryMember, TemplatePoint } from './workflowTypes';
+import type { Run, WorkflowTemplate, DirectoryMember, TemplatePoint, ChecklistDraft, ChecklistStage } from './workflowTypes';
 import { demoMode, supabase } from './supabase';
 import type { BenchState, BenchStatus, ChecklistKind, Department, Issue, IssueActivity, IssueStatus, Profile, Role, Snapshot, StatusEvent } from './types';
 import { isDepartment } from './types';
@@ -176,6 +176,11 @@ export const backend = {
     }
     const { error } = await supabase!.rpc('soft_delete_issue', { p_issue_id: issueId });
     if (error) err(error.message);
+  },
+  async submitChecklist(runId:string, stage:ChecklistStage, draft:ChecklistDraft) {
+    if (demoMode) { if(!demoUser) return err('Nincs belépés.'); workflow.submitChecklist(demoUser,profiles,demo.state.status,runId,stage,draft); emit(); return; }
+    const {error}=await supabase!.rpc('workflow_submit_checklist',{p_run_id:runId,p_stage:stage,p_expected_items:draft.expectedItems,p_expected_setup:draft.expectedSetup,p_resolutions:draft.resolutions});
+    if(error) err(error.message);
   },
   async runAction(action:RunAction, runId:string|null, data:ActionData={}) {
     if(demoMode) { if(!demoUser) return err('Nincs belépés.'); workflow.action(demoUser,profiles,demo.state.status,(s,n)=>demoStatus(s,n,demoUser!),action,runId,data); emit(); return; }

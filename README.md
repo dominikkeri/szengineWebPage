@@ -2,6 +2,8 @@
 
 **V5 update: [V5_FRISSITES.md](V5_FRISSITES.md).** Apply `003_skip_and_fault_issue.sql` after migrations 001 and 002. V4 history is retained.
 
+**Checklist csomagolt mentés:** futtasd a `008_checklist_batch.sql` migrációt a 007 után. A pipák és N/A jelölések helyi, böngészőfülhöz kötött piszkozatban maradnak; az alsó lezárás gomb egy RPC-ben menti a pontokat és az állapotváltást. Másik eszköz módosításakor újratöltés szükséges. A szerver a mentés időpontját és a bejelentkezett mentőt rögzíti az új pontoknál; a már mentett, változatlan pontok eredeti adatai megmaradnak.
+
 **Hibajegy előrehaladás és kommentek:** a 007_issue_progress.sql migráció szükséges (006 után). Az állapotváltás és a komment atomi művelet, az előzmények nem szerkeszthetők. Teszt: `node tests/issue-progress.cjs`. A meglévő hibajegyek korábbi állapotváltásainak szerzője és ideje nem ismert; csak az induló állapot kerül be az eseménynaplóba.
 
 **Hibajegy létrehozójának neve:** a `006_issue_creator.sql` migráció a bejelentkezett létrehozó felhasználónevét rögzíti és a régi hibajegyeket is kiegészíti. A 005 után futtatandó.

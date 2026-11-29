@@ -1,6 +1,6 @@
 import type { BenchStatus, ChecklistKind, Profile } from './types';
 import { workflowSeed } from './workflowSeed';
-import { allResolved, isOpen, validateSetup, validateTemplate, type Run, type Setup, type TemplatePoint, type WorkflowTemplate } from './workflowTypes';
+import { allResolved, isOpen, validateSetup, validateTemplate, batchChecklist, draftMatches, type ChecklistDraft, type ChecklistStage, type Run, type Setup, type TemplatePoint, type WorkflowTemplate } from './workflowTypes';
 const copy = <T>(x:T):T => JSON.parse(JSON.stringify(x));
 const now = () => new Date().toISOString();
 const id = () => globalThis.crypto?.randomUUID?.() ?? `demo-${Date.now()}-${Math.random()}`;
@@ -10,6 +10,20 @@ export class DemoWorkflow {
   templates: WorkflowTemplate[] = copy(workflowSeed);
   runs: Run[] = [];
   active() { return this.runs.find(isOpen); }
+  submitChecklist(actor:Profile, members:Profile[], bench:BenchStatus, runId:string, stage:ChecklistStage, draft:ChecklistDraft) {
+    if (!actor.is_active || actor.role==='viewer') throw Error('Nincs operátori jogosultság.');
+    const r=this.active();
+    if (!r || r.id!==runId || !['preparing','shutdown'].includes(stage) || !draftMatches(draft,r,stage)) throw Error('A járatás vagy a checklist időközben változott. Töltsd újra.');
+    if (stage==='preparing' && bench!=='idle') throw Error('A fékpad nem áll.');
+    const stamp=now();
+    const items=batchChecklist(stage==='preparing'?r.pre_items:r.post_items,draft.resolutions,actor,stamp);
+    if (stage==='preparing') {
+      const setup=validateSetup(r.setup,members.filter(p=>p.is_active));
+      Object.assign(r,{pre_items:items,setup,stage:'ready',pre_completed_at:stamp,pre_completed_name:actor.username});
+    } else {
+      Object.assign(r,{post_items:items,stage:'completed',closed_at:stamp,closed_name:actor.username});
+    }
+  }
   saveTemplate(actor:Profile, kind:ChecklistKind, revision:number, items:TemplatePoint[]) {
     if (!actor.is_active || actor.role !== 'admin') throw Error('Nincs admin jogosultság.');
     const t=this.templates.find(x=>x.kind===kind)!;
