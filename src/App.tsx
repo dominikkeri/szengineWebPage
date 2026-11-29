@@ -8,7 +8,7 @@ import {
   UsersRound, Wrench, X, Trash2, MessageSquare,
 } from 'lucide-react';
 import { Workflow, RunHistory, ChecklistAdmin } from './Workflow';
-import { isOpen, stageName, type Run } from './lib/workflowTypes';
+import { isOpen, stageName, estimatedEngineHours, validEngineHours, isEngineMotor, setupOptions, type EngineMotor, type Run } from './lib/workflowTypes';
 import { backend } from './lib/backend';
 import { visibleIssues, openIssues as listOpenIssues, relevantIssues } from './lib/issueVisibility';
 import { toLocalDateTimeInput } from './lib/issueDateTime';
@@ -127,6 +127,34 @@ function Sidebar({ tab, setTab, user, logout, activeIssues }: { tab: Tab; setTab
   </aside>;
 }
 
+function EngineHoursCard({snap,user,tick,busy,mutate}:{snap:Snapshot;user:Profile;tick:number;busy:boolean;mutate:(fn:()=>Promise<unknown>)=>Promise<boolean>}) {
+  const active=snap.workflowRuns.find(isOpen);
+  const latest=snap.workflowRuns.reduce<Run|undefined>((a,r)=>r.stage==='completed'&&(!a||r.number>a.number)?r:a,undefined);
+  const [chosen,setChosen]=useState<EngineMotor|null>(null);
+  const motor=active&&isEngineMotor(active.setup.motor)?active.setup.motor:chosen??(latest&&isEngineMotor(latest.setup.motor)?latest.setup.motor:'GEN1');
+  const counter=snap.engineCounters.find(c=>c.motor===motor);
+  const stored=counter?.hours??null;
+  const [input,setInput]=useState('');
+  const [reason,setReason]=useState('');
+  const [editing,setEditing]=useState(false);
+  useEffect(()=>{setInput(stored==null?'':String(stored));setReason('');setEditing(false);},[motor,stored,active?.id]);
+  const estimate=active&&active.setup.motor===motor?estimatedEngineHours(active,tick):null;
+  const display=estimate??stored;
+  const live=active?.stage==='running'&&active.setup.motor===motor;
+  const awaiting=active?.stage==='shutdown'&&active.setup.motor===motor;
+  const candidate=input.trim()===''?null:Number(input);
+  const save=async(e:FormEvent)=>{e.preventDefault();if(!validEngineHours(candidate)||!reason.trim()||active)return;const ok=await mutate(()=>backend.correctEngineHours(motor,stored,candidate,reason.trim()));if(ok)setEditing(false);};
+  return <Card className="stat-card engine-hours-card">
+    <div className="stat-head"><span>MOTOR ÜZEMÓRA</span><div className="stat-icon stat-blue"><Clock3 size={20}/></div></div>
+    <div className="engine-hours-select"><label htmlFor="engine-motor-select">Motor</label><select id="engine-motor-select" value={motor} disabled={!!active} onChange={e=>{if(isEngineMotor(e.target.value))setChosen(e.target.value);}}>{setupOptions.motor.map(m=><option key={m}>{m}</option>)}</select></div>
+    <strong className="stat-value">{display===null?'—':display.toLocaleString('hu-HU',{minimumFractionDigits:3,maximumFractionDigits:3})}<span className="engine-hours-unit"> h</span></strong>
+    <small>{live?'Élő, időalapú becslés':awaiting?'Becsült érték · záró üzemóra még nincs mentve':display===null?'Még nincs beállított üzemóra':active?'Járatás kezdő üzemórája':'Utolsó mentett üzemóra'}</small>
+    {counter?.updated_at&&<small>Mentette: {counter.updated_name??'—'} · {dateString(counter.updated_at)}</small>}
+    {user.role==='admin'&&(!editing?<button type="button" className="button secondary engine-hours-edit" disabled={busy||!!active} onClick={()=>setEditing(true)}>Üzemóra módosítása</button>:<form className="engine-hours-form" onSubmit={save}><label htmlFor="engine-hours-value">Új üzemóra (h)</label><input id="engine-hours-value" type="number" step="any" min="0" max="10000000" inputMode="decimal" required value={input} onChange={e=>setInput(e.target.value)}/><label htmlFor="engine-hours-reason">Módosítás indoka</label><input id="engine-hours-reason" required maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Pl. számláló korrekció"/><button className="button primary" disabled={busy||!!active||!validEngineHours(candidate)||!reason.trim()} type="submit">Mentés</button><button type="button" className="button secondary" onClick={()=>setEditing(false)}>Mégse</button></form>)}
+    {user.role==='admin'&&active&&<small>A kézi módosítás csak lezárt járatásnál érhető el.</small>}
+  </Card>;
+}
+
 function Dashboard({ snap, user, tick, mutate, navigate, busy }: { snap: Snapshot; user: Profile; tick: number; mutate: (fn: () => Promise<unknown>) => Promise<boolean>; navigate: Navigate; busy: boolean }) {
   const [pendingStatus, setPendingStatus] = useState<BenchStatus>(snap.state.status);
   const [note, setNote] = useState(snap.state.note);
@@ -137,7 +165,6 @@ function Dashboard({ snap, user, tick, mutate, navigate, busy }: { snap: Snapsho
   const relevant = relevantIssues(snap.issues, department, user.role === 'admin');
   const relevantTitle = department ? `Saját részleg hibái – ${departmentLabel(department)}` : user.role === 'admin' ? 'Összes nyitott hibajegy' : 'Saját részleg hibái';
   const activeRun = snap.workflowRuns.find(isOpen);
-  const activeChecklists = snap.workflowRuns.filter(r => r.stage === 'preparing' || r.stage === 'shutdown');
   return <>
     <div className="page-heading"><div><p className="eyebrow">POWERTRAIN / TESTBENCH</p><h1>Fékpad áttekintés</h1><p className="page-sub">A mérőrendszer aktuális állapota és legfontosabb információi.</p></div><Chip color={backend.demoMode ? 'amber' : 'green'}><Radio size={13}/>{backend.demoMode ? 'DEMÓ ADATOK' : 'ÉLŐ ADATKAPCSOLAT'}</Chip></div>
     <Card className={`hero-status ${statusClass(snap.state.status)}`}>
@@ -147,7 +174,7 @@ function Dashboard({ snap, user, tick, mutate, navigate, busy }: { snap: Snapsho
     <div className="stat-grid">
       <Card className="stat-card"><div className="stat-head"><span>LEGUTÓBBI JÁRATÁS ÓTA</span><div className="stat-icon stat-red"><Clock3 size={20}/></div></div><strong className="stat-value elapsed">{relativeTime(snap.state.last_run_at, tick)}</strong><small>{snap.state.last_run_at ? `Utolsó leállítás: ${dateString(snap.state.last_run_at)}` : 'Nincs még rögzített leállítás'}</small></Card>
       <Card className="stat-card"><div className="stat-head"><span>NYITOTT HIBAJEGYEK</span><div className="stat-icon stat-amber"><AlertTriangle size={20}/></div></div><strong className="stat-value">{openIssues.length.toString().padStart(2, '0')}</strong><small>{openIssues.filter(i => i.priority === 'high').length} magas prioritású · {department ? `${relevant.length} saját részleg` : 'összes részleg'}</small></Card>
-      <Card className="stat-card"><div className="stat-head"><span>AKTÍV CHECKLIST</span><div className="stat-icon stat-blue"><ListChecks size={20}/></div></div><strong className="stat-value">{activeChecklists.length.toString().padStart(2, '0')}</strong><small>{activeChecklists.length ? 'Ellenőrzés folyamatban' : 'Nincs folyamatban ellenőrzés'}</small></Card>
+      <EngineHoursCard snap={snap} user={user} tick={tick} busy={busy} mutate={mutate}/>
     </div>
     <Card className="status-edit-panel">
       {activeRun ? <div className="wf-dashboard-link"><div><strong>Járatás #{activeRun.number} – {stageName[activeRun.stage]}</strong><p className="muted">Az állapot módosítása a járatási folyamatban történik.</p></div><button className="button primary" onClick={()=>navigate('checklists')}>Aktív járatás <ArrowRight size={17}/></button></div> : canEdit ? <div className="status-editor"><div><span className="editor-label">ÁLLAPOT MÓDOSÍTÁSA</span><div className="status-options">{statuses.map(s => <button type="button" key={s} onClick={() => setPendingStatus(s)} aria-pressed={pendingStatus === s} className={`status-option ${pendingStatus === s ? 'chosen' : ''}`}>{statusName[s]}</button>)}</div></div><div className="status-note-wrap"><label htmlFor="state-note">Megjegyzés</label><div className="note-apply"><input id="state-note" maxLength={500} placeholder="Pl. mérésre előkészítve" value={note} onChange={e => setNote(e.target.value)}/><button className="button primary" disabled={busy || (pendingStatus === snap.state.status && note === snap.state.note)} onClick={() => mutate(() => backend.setStatus(pendingStatus, note, user))}>Mentés <Check size={16}/></button></div></div></div> : <div className="read-only-hint"><Eye size={16}/> Megtekintési jogosultság. Állapotmódosításhoz operátori hozzáférés szükséges.</div>}

@@ -1,5 +1,5 @@
 import { DemoWorkflow, type RunAction, type ActionData } from './workflowDemo';
-import type { Run, WorkflowTemplate, DirectoryMember, TemplatePoint, ChecklistDraft, ChecklistStage } from './workflowTypes';
+import type { Run, WorkflowTemplate, DirectoryMember, TemplatePoint, ChecklistDraft, ChecklistStage, EngineCounter, EngineMotor } from './workflowTypes';
 import { demoMode, supabase } from './supabase';
 import type { BenchState, BenchStatus, ChecklistKind, Department, Issue, IssueActivity, IssueStatus, Profile, Role, Snapshot, StatusEvent } from './types';
 import { isDepartment } from './types';
@@ -28,7 +28,7 @@ let demo: Snapshot = {
     { id: 'event-1', from_status: 'running', to_status: 'idle', note: 'Mérés befejezve.', changed_at: hoursAgo(3.47), changed_by: 'demo-operator' },
     { id: 'event-2', from_status: 'idle', to_status: 'running', note: 'Fordulatszám-lépcsős mérés.', changed_at: hoursAgo(4.1), changed_by: 'demo-operator' },
   ],
-  members: profiles, workflowRuns: workflow.runs, workflowTemplates: workflow.templates, directory: [],
+  members: profiles, workflowRuns: workflow.runs, workflowTemplates: workflow.templates, engineCounters: workflow.engineCounters, directory: [],
 };
 let activitySequence = 0;
 const nextActivityId = () => ++activitySequence;
@@ -85,14 +85,15 @@ export const backend = {
     if (error) err(error);
   },
   async load(profile: Profile): Promise<Snapshot> {
-    if (demoMode) return copy({ ...demo, currentDepartment: demoUser?.department ?? null, workflowRuns: workflow.runs, workflowTemplates: workflow.templates, directory: profiles.filter(x=>x.is_active).map(x=>({id:x.id,username:x.username})), members: profile.role === 'admin' ? profiles : [] });
+    if (demoMode) return copy({ ...demo, currentDepartment: demoUser?.department ?? null, workflowRuns: workflow.runs, workflowTemplates: workflow.templates, engineCounters: workflow.engineCounters, directory: profiles.filter(x=>x.is_active).map(x=>({id:x.id,username:x.username})), members: profile.role === 'admin' ? profiles : [] });
     const q = [
       supabase!.from('bench_state').select('*').eq('id', 1).single(),
       supabase!.from('status_events').select('*').order('changed_at', { ascending: false }).limit(10),
       profile.role === 'admin' ? supabase!.from('profiles').select('*').order('created_at') : Promise.resolve({ data: [], error: null }),
     ] as const;
     const [state, events, members] = await Promise.all(q);
-    const [wt, dir, own] = await Promise.all([supabase!.from('workflow_templates').select('*'),supabase!.rpc('workflow_member_directory'),supabase!.from('profiles').select('department').eq('id',profile.id).single()]);
+    const [wt, dir, own, counters] = await Promise.all([supabase!.from('workflow_templates').select('*'),supabase!.rpc('workflow_member_directory'),supabase!.from('profiles').select('department').eq('id',profile.id).single(),supabase!.from('engine_counters').select('*').order('motor')]);
+    if(counters.error)err(counters.error.message);
     if(own.error) err(own.error.message);
     const issues:Issue[]=[];
     for(let offset=0;;offset+=100){ const page=await supabase!.from('issues').select('*').order('created_at',{ascending:false}).order('id',{ascending:false}).range(offset,offset+99); if(page.error) err(page.error.message); const rows=page.data as Issue[]; issues.push(...rows); if(rows.length<100)break; }
@@ -105,7 +106,7 @@ export const backend = {
     return {
       state: state.data as BenchState, issues, issueActivity, currentDepartment: own.data?.department as Department | null,
       events: events.data as StatusEvent[], members: members.data as Profile[],
-      workflowRuns, workflowTemplates: wt.data as WorkflowTemplate[], directory: dir.data as DirectoryMember[],
+      workflowRuns, engineCounters: counters.data as EngineCounter[], workflowTemplates: wt.data as WorkflowTemplate[], directory: dir.data as DirectoryMember[],
     };
   },
   subscribe(listener: () => void): () => void {
@@ -113,6 +114,7 @@ export const backend = {
     const channel = supabase!.channel(`testbench-live-${Date.now()}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'bench_state' }, listener)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'workflow_runs' }, listener)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'engine_counters' }, listener)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'workflow_templates' }, listener)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'issues' }, listener)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'issue_activity' }, listener)
@@ -177,10 +179,15 @@ export const backend = {
     const { error } = await supabase!.rpc('soft_delete_issue', { p_issue_id: issueId });
     if (error) err(error.message);
   },
-  async submitChecklist(runId:string, stage:ChecklistStage, draft:ChecklistDraft) {
-    if (demoMode) { if(!demoUser) return err('Nincs belépés.'); workflow.submitChecklist(demoUser,profiles,demo.state.status,runId,stage,draft); emit(); return; }
-    const {error}=await supabase!.rpc('workflow_submit_checklist',{p_run_id:runId,p_stage:stage,p_expected_items:draft.expectedItems,p_expected_setup:draft.expectedSetup,p_resolutions:draft.resolutions});
+  async submitChecklist(runId:string, stage:ChecklistStage, draft:ChecklistDraft, finalHours:number|null=null) {
+    if (demoMode) { if(!demoUser) return err('Nincs belépés.'); workflow.submitChecklist(demoUser,profiles,demo.state.status,runId,stage,draft,finalHours); emit(); return; }
+    const {error}=await supabase!.rpc('workflow_submit_checklist',{p_run_id:runId,p_stage:stage,p_expected_items:draft.expectedItems,p_expected_setup:draft.expectedSetup,p_resolutions:draft.resolutions,p_final_hours:finalHours});
     if(error) err(error.message);
+  },
+  async correctEngineHours(motor:EngineMotor,expected:number|null,hours:number,reason:string) {
+    if(demoMode){if(!demoUser)return err('Nincs belépés.');workflow.correctEngineHours(demoUser,motor,expected,hours,reason);emit();return;}
+    const {error}=await supabase!.rpc('correct_engine_hours',{p_motor:motor,p_expected:expected,p_hours:hours,p_reason:reason});
+    if(error)err(error.message);
   },
   async runAction(action:RunAction, runId:string|null, data:ActionData={}) {
     if(demoMode) { if(!demoUser) return err('Nincs belépés.'); workflow.action(demoUser,profiles,demo.state.status,(s,n)=>demoStatus(s,n,demoUser!),action,runId,data); emit(); return; }

@@ -3,21 +3,22 @@ import { Check, CheckCircle2, ClipboardCheck, ChevronDown, Plus, Power, History,
 import { backend } from './lib/backend';
 import type { Snapshot, Profile, ChecklistKind } from './lib/types';
 import { departmentLabel } from './lib/types';
-import { createChecklistDraft, draftDirty, draftMatches, pointOutcome, isOpen, previousSetup, type ChecklistDraft, type ChecklistStage, type ChecklistOutcome, type ChecklistResolution, setupLabels, setupOptions, stageName, type Setup, type Run, type PointResult, type TemplatePoint, type WorkflowTemplate } from './lib/workflowTypes';
+import { createChecklistDraft, draftDirty, draftMatches, pointOutcome, isOpen, previousSetup, type ChecklistDraft, type ChecklistStage, type ChecklistOutcome, type ChecklistResolution, type EngineCounter, estimatedEngineHours, validEngineHours, setupLabels, setupOptions, stageName, type Setup, type Run, type PointResult, type TemplatePoint, type WorkflowTemplate } from './lib/workflowTypes';
 import type { RunAction, ActionData } from './lib/workflowDemo';
 type Props = { snap:Snapshot; user:Profile; busy:boolean; mutate:(fn:()=>Promise<unknown>)=>Promise<boolean> };
 const dt=(s:string|null)=>s?new Date(s).toLocaleString('hu-HU'):'—';
-function SetupForm({initial, directory, busy, onSave, label, prefill}:{initial:Setup;directory:Snapshot['directory'];busy:boolean;onSave:(s:Setup)=>Promise<boolean>;label:string;prefill?:{source:Run;blank:Setup}}) {
-  const [s,setS]=useState<Setup>(()=>({...initial}));
+function SetupForm({initial, directory, busy, onSave, label, prefill, counters}:{initial:Setup;directory:Snapshot['directory'];busy:boolean;onSave:(s:Setup)=>Promise<boolean>;label:string;prefill?:{source:Run;blank:Setup};counters:EngineCounter[]}) {
+  const [s,setS]=useState<Setup>(()=>({...initial,initial_hours:counters.find(c=>c.motor===initial.motor)?.hours??initial.initial_hours}));
+  const knownHours=counters.find(c=>c.motor===s.motor)?.hours??null;
   const [usingPrevious,setUsingPrevious]=useState(!!prefill);
-  function patch<K extends keyof Setup>(key:K,value:Setup[K]) {setS(old=>({...old,[key]:value}));}
-  const submit=(e:FormEvent)=>{e.preventDefault();void onSave(s);};
+  function patch<K extends keyof Setup>(key:K,value:Setup[K]) {setS(old=>({...old,[key]:value,...(key==='motor'?{initial_hours:counters.find(c=>c.motor===value)?.hours??null}:{})}));}
+  const submit=(e:FormEvent)=>{e.preventDefault();void onSave({...s,initial_hours:knownHours??s.initial_hours});};
   return <form className="wf-form" onSubmit={submit}>
-    {prefill && <div className="wf-prefill wf-wide"><div><strong>{usingPrevious ? `Kiinduló setup: #${prefill.source.number} járatás` : 'Új, üres konfiguráció'}</strong><p>{usingPrevious ? 'A motor és a rendszerek konfigurációja, valamint a map neve az előző lezárt járatásból származik. Ellenőrizd az aktuális beállításokat; az üzemórát, célt és jelenlévőket az új járatáshoz add meg.' : 'A konfigurációs mezők üresek. Az előző járatás beállításait ismét betöltheted.'}</p></div><button type="button" className="button secondary" disabled={busy} onClick={()=>{setS(old=>({...old,...Object.fromEntries((Object.keys(setupOptions) as (keyof typeof setupOptions)[]).map(k=>[k,(usingPrevious?prefill.blank:initial)[k]])),map:(usingPrevious?prefill.blank:initial).map}));setUsingPrevious(!usingPrevious);}}>{usingPrevious?'Setup ürítése':'Előző setup betöltése'}</button></div>}
+    {prefill && <div className="wf-prefill wf-wide"><div><strong>{usingPrevious ? `Kiinduló setup: #${prefill.source.number} járatás` : 'Új, üres konfiguráció'}</strong><p>{usingPrevious ? 'A motor és a rendszerek konfigurációja, valamint a map neve az előző lezárt járatásból származik. Ellenőrizd az aktuális beállításokat; a mentett üzemóra automatikusan betöltődik, a célt és jelenlévőket az új járatáshoz add meg.' : 'A konfigurációs mezők üresek. Az előző járatás beállításait ismét betöltheted.'}</p></div><button type="button" className="button secondary" disabled={busy} onClick={()=>{setS(old=>({...old,...Object.fromEntries((Object.keys(setupOptions) as (keyof typeof setupOptions)[]).map(k=>[k,(usingPrevious?prefill.blank:initial)[k]])),map:(usingPrevious?prefill.blank:initial).map,initial_hours:counters.find(c=>c.motor===(usingPrevious?prefill.blank:initial).motor)?.hours??null}));setUsingPrevious(!usingPrevious);}}>{usingPrevious?'Setup ürítése':'Előző setup betöltése'}</button></div>}
     {(Object.keys(setupOptions) as (keyof typeof setupOptions)[]).map(k=><label key={k}>{setupLabels[k]}<select required value={s[k]} onChange={e=>patch(k,e.target.value)}><option value="">Válassz...</option>{setupOptions[k].map(o=><option key={o}>{o}</option>)}</select></label>)}
     <label>Járatás felelőse<select required value={s.responsible_id} onChange={e=>patch('responsible_id',e.target.value)}><option value="">Válassz...</option>{directory.map(p=><option key={p.id} value={p.id}>{p.username}</option>)}</select></label>
     <label>Map neve<input required maxLength={1000} value={s.map} onChange={e=>patch('map',e.target.value)} /></label>
-    <label>Kezdeti üzemóra<input required type="number" min="0" max="10000000" step="any" inputMode="decimal" value={s.initial_hours??''} onChange={e=>patch('initial_hours',e.target.value===''?null:Number(e.target.value))} /></label>
+    <label>Kezdeti üzemóra<input required type="number" min="0" max="10000000" step="any" inputMode="decimal" readOnly={knownHours!==null} value={knownHours??s.initial_hours??''} onChange={e=>patch('initial_hours',e.target.value===''?null:Number(e.target.value))} /></label>
     <label className="wf-wide">Indítás célja<textarea required maxLength={1000} rows={2} value={s.purpose} onChange={e=>patch('purpose',e.target.value)} /></label>
     <label className="wf-wide">Jelenlévő emberek<input required maxLength={1000} value={s.attendees} onChange={e=>patch('attendees',e.target.value)} placeholder="Nevek vesszővel elválasztva" /></label>
     <p className="muted wf-wide">A dátumot és az időpontokat a rendszer automatikusan rögzíti.</p>
@@ -26,7 +27,7 @@ function SetupForm({initial, directory, busy, onSave, label, prefill}:{initial:S
 }
 function SetupDetails({r}:{r:Run}) {return <dl className="wf-data">
   {(Object.keys(setupLabels) as (keyof typeof setupLabels)[]).map(k=><div key={k}><dt>{setupLabels[k]}</dt><dd>{r.setup[k]}</dd></div>)}
-  <div><dt>Felelős</dt><dd>{r.setup.responsible_name}</dd></div><div><dt>Map</dt><dd>{r.setup.map}</dd></div><div><dt>Kezdeti üzemóra</dt><dd>{r.setup.initial_hours} h</dd></div><div><dt>Jelenlévők</dt><dd>{r.setup.attendees}</dd></div><div><dt>Indítás célja</dt><dd>{r.setup.purpose}</dd></div>
+  <div><dt>Felelős</dt><dd>{r.setup.responsible_name}</dd></div><div><dt>Map</dt><dd>{r.setup.map}</dd></div><div><dt>Kezdeti üzemóra</dt><dd>{r.setup.initial_hours} h</dd></div>{r.stage==='completed'&&<><div><dt>Záró üzemóra</dt><dd>{r.final_hours==null?'Nincs rögzítve':r.final_hours+' h'}</dd></div><div><dt>Üzemóra-növekmény</dt><dd>{r.final_hours==null||r.setup.initial_hours==null?'—':(r.final_hours-r.setup.initial_hours).toLocaleString('hu-HU',{maximumFractionDigits:6})+' h'}</dd></div></>}<div><dt>Jelenlévők</dt><dd>{r.setup.attendees}</dd></div><div><dt>Indítás célja</dt><dd>{r.setup.purpose}</dd></div>
 </dl>}
 function Points({items,disabled,onTick,onSkip,history=false,resolutions}:{items:PointResult[];disabled:boolean;onTick?:(id:string,checked:boolean)=>void;onSkip?:(id:string,skipped:boolean)=>void;history?:boolean;resolutions?:ChecklistResolution[]}) {
   const outcomes=new Map(resolutions?.map(r=>[r.id,r.outcome]));
@@ -60,6 +61,10 @@ function BatchChecklist({run,stage,user,busy,canEdit,editing=false,mutate}:{run:
   const dirty=draftDirty(draft);
   const stale=!draftMatches(draft,run,stage);
   const complete=draft.resolutions.length>0&&draft.resolutions.every(r=>r.outcome!=='pending');
+  const suggested=estimatedEngineHours(run,Date.now());
+  const finalText=draft.finalHours??(suggested==null?'':String(suggested));
+  const finalHours=finalText.trim()===''?null:Number(finalText);
+  const hoursOk=stage!=='shutdown'||(validEngineHours(finalHours)&&validEngineHours(run.setup.initial_hours)&&finalHours>=run.setup.initial_hours);
   function persist(d:ChecklistDraft){
     setDraft(d);
     try{if(draftDirty(d))window.sessionStorage.setItem(storageKey,JSON.stringify(d));else window.sessionStorage.removeItem(storageKey);}catch{/* keep in memory */}
@@ -73,15 +78,16 @@ function BatchChecklist({run,stage,user,busy,canEdit,editing=false,mutate}:{run:
     return ()=>window.removeEventListener('beforeunload',warn);
   },[dirty,canEdit]);
   const submit=async()=>{
-    if(!canEdit||busy||stale||!complete||editing)return;
-    const ok=await mutate(()=>backend.submitChecklist(run.id,stage,draft));
+    if(!canEdit||busy||stale||!complete||editing||!hoursOk)return;
+    const ok=await mutate(()=>backend.submitChecklist(run.id,stage,draft,stage==='shutdown'?finalHours:null));
     if(ok){try{window.sessionStorage.removeItem(storageKey);}catch{/* ignore */}setDraft(createChecklistDraft(run,stage));}
   };
   if(!canEdit)return <Points items={items} disabled/>;
   return <>
     <div className="wf-batch-notice" role="status"><div><strong>{stale?'A checklist időközben megváltozott':dirty?'Nem mentett jelölések':'Helyi checklist kitöltés'}</strong><p>{stale?'Másik eszköz vagy a setup módosította a mentett adatokat. Töltsd újra a checklistet és ellenőrizd újra a pontokat.':'A pipák és az N/A jelölések az alsó lezárás gomb megnyomásakor kerülnek az adatbázisba. A piszkozat csak ezen a böngészőfülön érhető el.'}</p></div>{(stale||dirty)&&<button type="button" className="button secondary" disabled={busy} onClick={()=>{if(!dirty||window.confirm('Elveted a nem mentett jelöléseket?'))reset();}}>Jelölések újratöltése</button>}</div>
     <Points items={stale?items:draft.expectedItems} resolutions={stale?undefined:draft.resolutions} disabled={busy||stale||editing} onTick={(id,checked)=>mark(id,checked?'checked':'pending')} onSkip={(id,skipped)=>mark(id,skipped?'skipped':'pending')}/>
-    <button className="button primary wf-full" disabled={busy||stale||editing||!complete} onClick={()=>void submit()}><CheckCircle2 size={18}/>{stage==='preparing'?'Indítás előtti ellenőrzés mentése és lezárása':'Checklist mentése és járatás lezárása'}</button>
+    {stage==='shutdown'&&<div className="wf-engine-final"><h3>Záró üzemóra – {run.setup.motor}</h3><div className="wf-engine-hours-meta"><span>Kezdeti: <strong>{run.setup.initial_hours} h</strong></span><span>Időalapú becslés: <strong>{suggested??'—'} h</strong></span></div><label htmlFor={`final-hours-${run.id}`}>Tényleges üzemóra leállításkor (h)</label><input id={`final-hours-${run.id}`} type="number" inputMode="decimal" min={run.setup.initial_hours??0} max="10000000" step="any" value={finalText} disabled={busy||stale} onChange={e=>persist({...draft,finalHours:e.target.value})}/><p className="muted">Ellenőrizd a javasolt értéket a motor számlálójával. A megadott érték lesz a következő járatás kezdeti üzemórája.</p>{!hoursOk&&<p role="alert" className="wf-hours-error">Érvényes, a kezdő üzemóránál nem kisebb érték szükséges.</p>}</div>}
+    <button className="button primary wf-full" disabled={busy||stale||editing||!complete||!hoursOk} onClick={()=>void submit()}><CheckCircle2 size={18}/>{stage==='preparing'?'Indítás előtti ellenőrzés mentése és lezárása':'Checklist mentése és járatás lezárása'}</button>
   </>;
 }
 
@@ -98,9 +104,9 @@ export function Workflow({snap,user,busy,mutate,onFaultIssue}:Props & {onFaultIs
   const faultStop=async()=>{if(r&&await action('stop',{fault:true}))onFaultIssue(r);};
   return <><div className="page-heading"><div><p className="eyebrow">JÁRATÁS / ELLENŐRZÉSI PROTOKOLL</p><h1>Checklistek</h1><p className="page-sub">Minden járatás egy indítási és egy leállítási ellenőrzéssel dokumentált.</p></div></div>
     <div className="wf-notice"><AlertTriangle size={18}/><span>A felület dokumentálja a fizikai indítást és leállítást. Nem vezérli a fékpadot, nem biztonsági retesz.</span></div>
-    {!r?<section className="panel wf-panel"><h2>Nincs aktív járatás</h2><p className="muted">Új járatás csak szabad, leállított fékpadon nyitható.</p>{canEdit&&snap.state.status==='idle'&&(!creating?<button className="button primary" onClick={()=>setCreating(true)}><Plus size={18}/> Új járatás</button>:<><h3>Jelenlegi setup</h3><SetupForm initial={previous.setup} prefill={previous.source ? {source:previous.source,blank:previousSetup([],user).setup} : undefined} directory={snap.directory} busy={busy} label="Járatás létrehozása" onSave={async setup=>{const ok=await action('create',{setup});if(ok)setCreating(false);return ok;}}/><button className="button secondary" onClick={()=>setCreating(false)}>Mégse</button></>)}{snap.state.status!=='idle'&&<p className="muted">A főoldalon először rögzítsd a fékpad leállított állapotát.</p>}</section>:<>
+    {!r?<section className="panel wf-panel"><h2>Nincs aktív járatás</h2><p className="muted">Új járatás csak szabad, leállított fékpadon nyitható.</p>{canEdit&&snap.state.status==='idle'&&(!creating?<button className="button primary" onClick={()=>setCreating(true)}><Plus size={18}/> Új járatás</button>:<><h3>Jelenlegi setup</h3><SetupForm initial={previous.setup} prefill={previous.source ? {source:previous.source,blank:previousSetup([],user).setup} : undefined} directory={snap.directory} counters={snap.engineCounters} busy={busy} label="Járatás létrehozása" onSave={async setup=>{const ok=await action('create',{setup});if(ok)setCreating(false);return ok;}}/><button className="button secondary" onClick={()=>setCreating(false)}>Mégse</button></>)}{snap.state.status!=='idle'&&<p className="muted">A főoldalon először rögzítsd a fékpad leállított állapotát.</p>}</section>:<>
       <section className="panel wf-panel"><div className="wf-heading"><div><p className="eyebrow">JÁRATÁS #{r.number}</p><h2>{stageName[r.stage]}</h2><p className="muted">{r.setup.purpose} · {dt(r.created_at)}</p></div><span className={`wf-stage wf-${r.stage}`}>{stageName[r.stage]}</span></div><RunTimeline r={r}/></section>
-      <section className="panel wf-panel"><div className="wf-heading"><h2>Jelenlegi setup</h2>{canEdit&&r.stage==='preparing'&&<button className="button secondary" disabled={busy} onClick={()=>setEditing(!editing)}>{editing?'Mégse':'Szerkesztés'}</button>}</div>{editing&&r.stage==='preparing'?<SetupForm key={r.id} initial={r.setup} directory={snap.directory} busy={busy} label="Setup mentése" onSave={async setup=>{const ok=await action('setup',{setup});if(ok)setEditing(false);return ok;}}/>:<SetupDetails r={r}/>}</section>
+      <section className="panel wf-panel"><div className="wf-heading"><h2>Jelenlegi setup</h2>{canEdit&&r.stage==='preparing'&&<button className="button secondary" disabled={busy} onClick={()=>setEditing(!editing)}>{editing?'Mégse':'Szerkesztés'}</button>}</div>{editing&&r.stage==='preparing'?<SetupForm key={r.id} initial={r.setup} directory={snap.directory} counters={snap.engineCounters} busy={busy} label="Setup mentése" onSave={async setup=>{const ok=await action('setup',{setup});if(ok)setEditing(false);return ok;}}/>:<SetupDetails r={r}/>}</section>
       {r.stage==='preparing'&&<section className="panel wf-panel"><h2>Indítás előtti checklist</h2><BatchChecklist key={r.id+'-pre'} run={r} stage="preparing" user={user} busy={busy} canEdit={canEdit} editing={editing} mutate={mutate}/></section>}
       {r.stage==='ready'&&<section className="panel wf-panel"><h2>Indításra előkészítve</h2><p>Az indítás előtti checklist lezárva. A fizikai indítás megtörténtekor rögzítsd az indítást.</p>{canEdit&&<button className="button primary wf-full" disabled={busy} onClick={()=>void action('start')}><Power size={18}/> Indítás rögzítése</button>}</section>}
       {r.stage==='running'&&<section className="panel wf-panel"><h2>Járatás folyamatban</h2><p>Indítás időpontja: {dt(r.started_at)}</p>{canEdit&&<div className="wf-actions"><button className="button primary" disabled={busy} onClick={()=>void action('stop',{fault:false})}><Power size={18}/> Leállítás rögzítése</button><button className="button secondary" disabled={busy} onClick={()=>void faultStop()}>Hiba miatti leállítás</button></div>}</section>}

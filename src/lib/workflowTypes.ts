@@ -6,6 +6,28 @@ export const setupOptions = {
 export const setupLabels = { motor: 'Motor', intake: 'Szívórendszer', exhaust: 'Leömlő', muffler: 'Kipufogó dob', cam: 'Veztengely' } as const;
 export type Setup = Record<keyof typeof setupOptions, string> & { responsible_id: string; map: string; purpose: string; attendees: string; initial_hours: number | null };
 export type SavedSetup = Setup & { responsible_name: string };
+export type EngineMotor = typeof setupOptions.motor[number];
+export type EngineCounter = { motor:EngineMotor; hours:number|null; updated_at:string|null; updated_name:string|null };
+export const isEngineMotor = (v:string):v is EngineMotor => (setupOptions.motor as readonly string[]).includes(v);
+export const validEngineHours = (v:unknown):v is number => typeof v==='number' && Number.isFinite(v) && v>=0 && v<=10000000;
+export function validateFinalHours(initial:number|null, final:unknown): number {
+  if(!validEngineHours(initial)||!validEngineHours(final)||final<initial) throw Error('A záró üzemóra nem lehet kisebb a kezdő üzemóránál.');
+  return final;
+}
+export function estimatedEngineHours(run:Run, tick:number):number|null {
+  const initial=run.setup.initial_hours;
+  if(!validEngineHours(initial))return null;
+  if(validEngineHours(run.final_hours))return run.final_hours;
+  if(!run.started_at)return initial;
+  const start=Date.parse(run.started_at);
+  const end=run.stopped_at?Date.parse(run.stopped_at):tick;
+  if(!Number.isFinite(start)||!Number.isFinite(end))return initial;
+  return Math.max(initial,Math.round((initial+Math.max(0,end-start)/3600000)*1000)/1000);
+}
+export function validateCounterSetup(setup:Setup,counters:readonly EngineCounter[]):void {
+  const saved=counters.find(c=>c.motor===setup.motor)?.hours;
+  if(saved!=null&&setup.initial_hours!==saved)throw Error('A kezdő üzemóra eltér a motor számlálójától. Frissítsd a setupot.');
+}
 export type WorkflowStage = 'preparing' | 'ready' | 'running' | 'shutdown' | 'completed' | 'cancelled';
 export const stageName: Record<WorkflowStage,string> = { preparing:'Indítás előtti ellenőrzés', ready:'Indításra előkészítve', running:'Járatás folyamatban', shutdown:'Leállítási ellenőrzés', completed:'Lezárva', cancelled:'Megszakított előkészítés' };
 export type TemplatePoint = { id: string; group: string; title: string };
@@ -13,7 +35,7 @@ export type WorkflowTemplate = { kind: ChecklistKind; revision: number; items: T
 export type PointResult = TemplatePoint & { checked_at: string | null; checked_by: string | null; checked_name: string | null; skipped_at?: string | null; skipped_by?: string | null; skipped_name?: string | null };
 export type ChecklistOutcome = 'pending' | 'checked' | 'skipped';
 export type ChecklistResolution = { id: string; outcome: ChecklistOutcome };
-export type ChecklistDraft = { expectedItems: PointResult[]; expectedSetup: SavedSetup; resolutions: ChecklistResolution[] };
+export type ChecklistDraft = { expectedItems: PointResult[]; expectedSetup: SavedSetup; resolutions: ChecklistResolution[]; finalHours?: string };
 export type ChecklistStage = 'preparing' | 'shutdown';
 export const pointOutcome = (p: PointResult): ChecklistOutcome => p.checked_at ? 'checked' : p.skipped_at ? 'skipped' : 'pending';
 export function createChecklistDraft(run: Run, stage: ChecklistStage): ChecklistDraft {
@@ -32,7 +54,7 @@ function canonical(value: unknown): string {
 export const draftMatches = (draft: ChecklistDraft, run: Run, stage: ChecklistStage): boolean =>
   run.stage===stage && canonical(draft.expectedItems)===canonical(stage==='preparing'?run.pre_items:run.post_items) && canonical(draft.expectedSetup)===canonical(run.setup);
 export function draftDirty(draft: ChecklistDraft): boolean {
-  return draft.resolutions.some((r,i)=>r.id!==draft.expectedItems[i]?.id || r.outcome!==pointOutcome(draft.expectedItems[i]));
+  return draft.finalHours!==undefined || draft.resolutions.some((r,i)=>r.id!==draft.expectedItems[i]?.id || r.outcome!==pointOutcome(draft.expectedItems[i]));
 }
 export function batchChecklist(items: PointResult[], resolutions: ChecklistResolution[], actor: DirectoryMember, stamp: string): PointResult[] {
   if (!Array.isArray(resolutions) || !items.length || resolutions.length!==items.length ||
@@ -49,7 +71,7 @@ export function batchChecklist(items: PointResult[], resolutions: ChecklistResol
   });
 }
 export type DirectoryMember = { id: string; username: string };
-export type Run = { id: string; number: number; stage: WorkflowStage; setup: SavedSetup; created_at: string; created_by: string; created_name: string; pre_revision: number; post_revision: number; pre_items: PointResult[]; post_items: PointResult[]; pre_completed_at: string | null; pre_completed_name: string | null; started_at: string | null; started_name: string | null; stopped_at: string | null; stopped_name: string | null; closed_at: string | null; closed_name: string | null; stop_fault: boolean; };
+export type Run = { id: string; number: number; stage: WorkflowStage; setup: SavedSetup; created_at: string; created_by: string; created_name: string; pre_revision: number; post_revision: number; pre_items: PointResult[]; post_items: PointResult[]; pre_completed_at: string | null; pre_completed_name: string | null; started_at: string | null; started_name: string | null; stopped_at: string | null; stopped_name: string | null; closed_at: string | null; closed_name: string | null; stop_fault: boolean; final_hours?: number | null; };
 // Reuse configuration, never the previous run's attestations or live readings.
 export function previousSetup(runs: readonly Run[], user: DirectoryMember): { setup: Setup; source: Run | undefined } {
   const setup: Setup = { motor:'',intake:'',exhaust:'',muffler:'',cam:'',map:'',purpose:'',attendees:user.username,initial_hours:null,responsible_id:user.id };

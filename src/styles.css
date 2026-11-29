@@ -945,3 +945,16 @@ body {
 .wf-batch-notice{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;margin:12px 0 16px;border:1px solid #dce1e7;border-radius:8px;background:#f8f9fb;}
 .wf-batch-notice>div{flex:1;min-width:0;}.wf-batch-notice strong{font-size:14px;color:var(--sz-ink);}.wf-batch-notice p{font-size:13px;line-height:1.55;color:var(--sz-muted);margin:4px 0 0;}.wf-batch-notice .button{flex-shrink:0;white-space:normal;}.wf-draft-point{color:#946017!important;font-weight:650;}
 @media(max-width:620px){.wf-batch-notice{flex-direction:column;align-items:stretch;}.wf-batch-notice .button{width:100%;}}
+
+/* Engine operating-hour counter and shutdown reading */
+.engine-hours-select{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--sz-muted);margin:7px 0;}
+.engine-hours-select select,.engine-hours-form input,.wf-engine-final input{width:100%;min-width:0;min-height:44px;background:white;border:1px solid #cfd4db;border-radius:7px;padding:9px 10px;color:var(--sz-ink);font:inherit;}
+.engine-hours-unit{font-size:.5em;font-weight:650;}
+.engine-hours-edit{margin-top:10px;white-space:normal;}
+.engine-hours-form{display:grid;gap:8px;margin-top:12px;min-width:0;}
+.engine-hours-form label,.wf-engine-final label{font-size:13px;font-weight:700;color:var(--sz-ink);}
+.wf-engine-final{margin-top:18px;border:1px solid var(--sz-border);border-radius:9px;background:#fff;padding:16px;display:grid;gap:10px;}
+.wf-engine-final h3,.wf-engine-final p{margin:0;}
+.wf-engine-hours-meta{display:flex;flex-wrap:wrap;gap:10px 20px;font-size:13px;color:var(--sz-muted);}
+.wf-hours-error{color:#b30b12;font-size:13px;}
+@media(max-width:620px){.engine-hours-form input,.wf-engine-final input{font-size:16px;}.engine-hours-edit{width:100%;}}
