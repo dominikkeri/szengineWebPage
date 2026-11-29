@@ -9,8 +9,9 @@ export type ActionData = { setup?: Setup; point_id?: string; checked?: boolean; 
 export class DemoWorkflow {
   templates: WorkflowTemplate[] = copy(workflowSeed);
   runs: Run[] = [];
+  private runSequence=0;
   engineCounters: EngineCounter[] = ['OEM','GEN1'].map(motor=>({motor,name:'Korábbi '+motor+' motor',is_active:true,hours:null,updated_at:null,updated_name:null}));
-  manageEngine(actor:Profile,action:'create'|'archive'|'restore',engineId:string|null,name:string) {
+  manageEngine(actor:Profile,action:'create'|'archive'|'restore'|'delete',engineId:string|null,name:string) {
     if(!actor.is_active||actor.role!=='admin')throw Error('Csak adminisztrátori jogosultsággal módosítható.');
     if(this.active())throw Error('Aktív járatás közben nem módosítható.');
     if(action==='create'){
@@ -20,6 +21,7 @@ export class DemoWorkflow {
     }else{
       const c=this.engineCounters.find(c=>c.motor===engineId);
       if(!c)throw Error('A motor nem található.');
+      if(action==='delete'){this.engineCounters.splice(this.engineCounters.indexOf(c),1);return;}
       if(action==='restore'&&this.engineCounters.some(x=>x!==c&&x.is_active&&x.name.toLowerCase()===c.name.toLowerCase()))throw Error('A név már használatban van.');
       c.is_active=action==='restore';
     }
@@ -67,7 +69,7 @@ export class DemoWorkflow {
       validateCounterSetup(setup,this.engineCounters);const engine=resolveEngine(setup,this.engineCounters);Object.assign(setup,{engine_id:engine.motor,engine_name:engine.name});
       const pre=this.templates.find(t=>t.kind==='pre_start')!, post=this.templates.find(t=>t.kind==='shutdown')!;
       const snapshot=(t:WorkflowTemplate)=>t.items.map(i=>({...i,checked_at:null,checked_by:null,checked_name:null,skipped_at:null,skipped_by:null,skipped_name:null}));
-      const r:Run={id:id(),number:(this.runs[0]?.number??0)+1,stage:'preparing',setup,created_at:stamp,created_by:actor.id,created_name:actor.username,pre_revision:pre.revision,post_revision:post.revision,pre_items:snapshot(pre),post_items:snapshot(post),pre_completed_at:null,pre_completed_name:null,started_at:null,started_name:null,stopped_at:null,stopped_name:null,closed_at:null,closed_name:null,stop_fault:false};
+      const r:Run={id:id(),number:++this.runSequence,stage:'preparing',setup,created_at:stamp,created_by:actor.id,created_name:actor.username,pre_revision:pre.revision,post_revision:post.revision,pre_items:snapshot(pre),post_items:snapshot(post),pre_completed_at:null,pre_completed_name:null,started_at:null,started_name:null,stopped_at:null,stopped_name:null,closed_at:null,closed_name:null,stop_fault:false};
       this.runs.unshift(r); return;
     }
     if(!active || active.id!==runId) throw Error('A járatás már nem aktív.');

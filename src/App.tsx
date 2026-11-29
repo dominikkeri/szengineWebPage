@@ -5,11 +5,13 @@ import {
   ChevronDown, ChevronRight, CircleDot, ClipboardCheck, Clock3, Eye, EyeOff,
   FileWarning, History, LayoutDashboard, ListChecks, LockKeyhole, LogOut,
   Plus, Power, Radio, RefreshCw, Search, ShieldCheck, SlidersHorizontal, UserRound,
-  UsersRound, Wrench, X, Trash2, MessageSquare,
+  UsersRound, Wrench, X, Trash2, MessageSquare, Download, Database,
 } from 'lucide-react';
 import { Workflow, RunHistory, ChecklistAdmin } from './Workflow';
 import { isOpen, stageName, recordedEngineHours, validEngineHours, engineKey, type EngineMotor, type Run } from './lib/workflowTypes';
 import { backend } from './lib/backend';
+import { archiveRecordCount, downloadHistoryArchive, type ArchiveExport } from './lib/historyArchive';
+import { FREE_DATABASE_LIMIT_BYTES, formatMB, usagePercent, usageLevel, type DatabaseUsage } from './lib/databaseUsage';
 import { visibleIssues, openIssues as listOpenIssues, relevantIssues } from './lib/issueVisibility';
 import { toLocalDateTimeInput } from './lib/issueDateTime';
 import { progressStages, progressIndex, MAX_ISSUE_COMMENT } from './lib/issueProgress';
@@ -112,7 +114,7 @@ function Sidebar({ tab, setTab, user, logout, activeIssues }: { tab: Tab; setTab
     { tab: 'issues', name: 'Hibajegyek', icon: <FileWarning size={19}/>, count: activeIssues },
     { tab: 'checklists', name: 'Checklistek', icon: <ClipboardCheck size={19}/> },
     { tab: 'runs', name: 'Járatások', icon: <History size={19}/> },
-    ...(user.role === 'admin' ? [{ tab: 'members' as Tab, name: 'Jogosultságok', icon: <UsersRound size={19}/> }] : []),
+    ...(user.role === 'admin' ? [{ tab: 'members' as Tab, name: 'Admin', icon: <UsersRound size={19}/> }] : []),
   ];
   return <aside className="sidebar">
     <div className="sidebar-logo"><Brand /></div>
@@ -155,17 +157,78 @@ function EngineHoursCard({snap,user,busy,mutate}:{snap:Snapshot;user:Profile;bus
   </Card>;
 }
 
+function DatabaseUsagePanel({revision}:{revision:number}) {
+  const [usage,setUsage]=useState<DatabaseUsage|null>(null);
+  const [loading,setLoading]=useState(true);
+  const [failure,setFailure]=useState('');
+  const [manual,setManual]=useState(0);
+  useEffect(()=>{
+    let cancelled=false;
+    setLoading(true);setFailure('');
+    void backend.databaseUsage().then(data=>{if(!cancelled)setUsage(data);}).catch(e=>{if(!cancelled){setUsage(null);setFailure(e instanceof Error?e.message:String(e));}}).finally(()=>{if(!cancelled)setLoading(false);});
+    return ()=>{cancelled=true;};
+  },[revision,manual]);
+  const percent=usage?usagePercent(usage.database_bytes):0;
+  const level=usageLevel(percent);
+  return <section className="db-usage-panel" aria-label="Adatbázis kihasználtsága">
+    <div className="db-usage-heading"><h3>Adatbázis kihasználtsága</h3><button type="button" className="button secondary" disabled={loading} onClick={()=>setManual(n=>n+1)}><RefreshCw size={16}/> Frissítés</button></div>
+    {usage&&<>
+      <div className="db-usage-numbers"><div><strong>{formatMB(usage.database_bytes)}</strong><small>Aktuális adatbázisméret / {formatMB(FREE_DATABASE_LIMIT_BYTES)}</small></div><strong className={'db-usage-percent '+level}>{percent.toLocaleString('hu-HU',{maximumFractionDigits:2})}%</strong></div>
+      <div className={'db-usage-track '+level} role="progressbar" aria-label="Free adatbáziskeret kihasználtsága" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100,percent)} aria-valuetext={percent.toFixed(2)+'%'}><div style={{width:Math.min(100,percent)+'%'}}/></div>
+      <div className="db-usage-caption"><span>{level==='critical'?'Kritikus kihasználtság':level==='warning'?'Magas kihasználtság':'Normál kihasználtság'}</span><span>Maradék a keretig: {formatMB(Math.max(0,FREE_DATABASE_LIMIT_BYTES-usage.database_bytes))}</span></div>
+      <div className="db-usage-tables"><h4>Főbb adattáblák (indexekkel)</h4>{usage.tables.map(t=><div key={t.name}><span>{({issues:'Hibajegyek',issue_activity:'Kommentek és események',workflow_runs:'Járatások és checklistek',engine_hour_events:'Üzemóra-előzmények',status_events:'Fékpad állapotnapló',engine_counters:'Motorok'} as Record<string,string>)[t.name]??t.name}</span><strong>{formatMB(t.bytes)}</strong></div>)}</div>
+      <small>Utolsó mérés: {dateString(usage.measured_at)}{loading?' · Frissítés folyamatban':''}</small>
+    </>}
+    {!usage&&<p className="muted" role="status">{loading?'Adatbázisméret lekérése…':failure?'A kihasználtság nem kérhető le: '+failure:'Demó módban nincs csatlakoztatott adatbázis.'}</p>}
+    <p className="muted db-usage-note">Az 500 MB-os Free csomaghoz viszonyított aktuális PostgreSQL-adatbázisméret. Nem tartalmazza a WAL-t, a teljes lemezhasználatot vagy más adatbázisokat. Törlés után a fizikai méret nem feltétlenül csökken azonnal.</p>
+  </section>;
+}
+
+function DatabaseAdmin({snap,busy,mutate}:{snap:Snapshot;busy:boolean;mutate:(fn:()=>Promise<unknown>)=>Promise<boolean>}) {
+  const [backup,setBackup]=useState<ArchiveExport|null>(null);
+  const [confirmed,setConfirmed]=useState(false);
+  const [result,setResult]=useState('');
+  const [usageRevision,setUsageRevision]=useState(0);
+  const active=snap.workflowRuns.some(isOpen)||snap.state.status==='running';
+  const exportHistory=async()=>{
+    setBackup(null);setConfirmed(false);setResult('');
+    await mutate(async()=>{const b=await backend.exportHistory();downloadHistoryArchive(b);setBackup(b);});
+  };
+  const purge=async()=>{
+    if(busy||!backup||!confirmed||active||!archiveRecordCount(backup.data))return;
+    if(!window.confirm('Biztosan végleg törlöd a mentésben szereplő összes hibajegyet és járatási előzményt? A művelet nem vonható vissza.'))return;
+    const ok=await mutate(()=>backend.purgeHistory(backup.fingerprint));
+    // A failed request may be stale or may have reached the server; require a fresh backup.
+    setBackup(null);setConfirmed(false);
+    if(ok){setResult('A mentéshez tartozó történeti adatok végleg törölve.');setUsageRevision(n=>n+1);}
+  };
+  return <Card className="database-admin-card">
+    <SectionTitle icon={<Database size={20}/>} title="Adatbázis-karbantartás"/>
+    <DatabaseUsagePanel revision={usageRevision}/>
+    <p className="muted">Exportáld a teljes hibajegy- és járatási előzményt Excel (.xlsx) fájlba, majd külön megerősítéssel töröld a mentett adatokat a Supabase adatbázisból.</p>
+    <div className="database-admin-counts"><div><small>Hibajegyek (töröltekkel)</small><strong>{snap.issues.length}</strong></div><div><small>Járatások</small><strong>{snap.workflowRuns.length}</strong></div><div><small>Hibaesemények és kommentek</small><strong>{snap.issueActivity.length}</strong></div></div>
+    <p className="database-admin-note">A törlés a nyitott hibajegyeket is érinti. A felhasználók, sablonok, motorok és aktuális üzemóra-számlálók megmaradnak.</p>
+    <button className="button secondary" type="button" disabled={busy} onClick={()=>void exportHistory()}><Download size={18}/> 1. Excel-mentés letöltése</button>
+    {backup&&<div className="database-admin-confirm">
+      <strong>Mentés elkészítve · {archiveRecordCount(backup.data)} törölhető rekord</strong>
+      <p className="muted">Ellenőrizd, hogy az Excel-fájl ténylegesen letöltődött és megnyitható. Ha azóta bármi módosult, a szerver elutasítja a törlést.</p>
+      <label className="database-confirm-check"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> Ellenőriztem és megőriztem a mentést.</label>
+      <button type="button" className="button issue-delete-button" disabled={busy||active||!confirmed||!archiveRecordCount(backup.data)} onClick={()=>void purge()}><Trash2 size={18}/> 2. Előzmények végleges törlése</button>
+    </div>}
+    {active&&<p className="muted">Aktív járatás esetén csak mentés készíthető, törlés nem.</p>}
+    {result&&<p role="status">{result}</p>}
+  </Card>;
+}
+
 function EngineAdmin({snap,busy,mutate}:{snap:Snapshot;busy:boolean;mutate:(fn:()=>Promise<unknown>)=>Promise<boolean>}) {
   const [name,setName]=useState('');
-  const [showArchived,setShowArchived]=useState(false);
   const active=snap.workflowRuns.some(isOpen);
   const submit=async(e:FormEvent)=>{e.preventDefault();if(!name.trim()||active)return;const ok=await mutate(()=>backend.manageEngine('create',null,name.trim()));if(ok)setName('');};
   return <Card className="engine-admin-card"><SectionTitle icon={<Wrench size={20}/>} title="Motorok kezelése"/>
-    <p className="muted">Egyedi motorok hozzáadása és archiválása. Minden motor külön üzemóra-számlálót kap; a blokk típusa a járatás setupjában választható.</p>
+    <p className="muted">Egyedi motorok hozzáadása és végleges törlése. Minden motor külön üzemóra-számlálót kap; a blokk típusa a járatás setupjában választható.</p>
     <form className="engine-admin-add" onSubmit={submit}><div className="form-field"><label htmlFor="new-engine-name">Motor neve</label><input id="new-engine-name" required maxLength={80} value={name} onChange={e=>setName(e.target.value)} placeholder="Pl. Autós motor, Padi motor"/></div><button className="button primary" type="submit" disabled={busy||active||!name.trim()}><Plus size={18}/> Motor hozzáadása</button></form>
     {active&&<p className="muted">Aktív járatás alatt a motornyilvántartás nem módosítható.</p>}
-    <label className="engine-archived-toggle"><input type="checkbox" checked={showArchived} onChange={e=>setShowArchived(e.target.checked)}/> Archivált motorok megjelenítése</label>
-    <div className="engine-admin-list">{snap.engineCounters.filter(c=>c.is_active||showArchived).map(c=><div className="engine-admin-row" key={c.motor}><div><strong>{c.name}</strong><small>{c.hours==null?'Nincs megadott üzemóra':c.hours.toLocaleString('hu-HU',{maximumFractionDigits:6})+' h'} · {c.is_active?'Aktív':'Archivált'}</small></div><button type="button" className={`button ${c.is_active?'issue-delete-button':'secondary'}`} disabled={busy||active} onClick={()=>{if(!c.is_active||window.confirm(`Archiválod ezt a motort: ${c.name}? A korábbi járatások és üzemórák megmaradnak.`))void mutate(()=>backend.manageEngine(c.is_active?'archive':'restore',c.motor));}}>{c.is_active?<><Trash2 size={16}/> Törlés</>:'Visszaállítás'}</button></div>)}</div>
+    <div className="engine-admin-list">{snap.engineCounters.map(c=><div className="engine-admin-row" key={c.motor}><div><strong>{c.name}</strong><small>{c.hours==null?'Nincs megadott üzemóra':c.hours.toLocaleString('hu-HU',{maximumFractionDigits:6})+' h'}{!c.is_active?' · Korábban archivált':''}</small></div><button type="button" className="button issue-delete-button" disabled={busy||active} onClick={()=>{if(window.confirm(`Végleg törlöd ezt a motort és a jelenlegi számlálóját: ${c.name}? A korábbi járatások és üzemóra-előzmények megmaradnak.`))void mutate(()=>backend.manageEngine('delete',c.motor));}}><Trash2 size={16}/> Törlés</button></div>)}{!snap.engineCounters.length&&<p className="muted">Nincs rögzített motor.</p>}</div>
   </Card>;
 }
 
@@ -367,7 +430,7 @@ function Members({ snap, user, mutate, busy }: { snap: Snapshot; user: Profile; 
     if (ok) { setOpen(false); setUsername(''); setEmail(''); setPassword(''); setRole('viewer'); setDepartment(''); }
   };
   return <>
-    <div className="page-heading"><div><p className="eyebrow">ADMINISZTRÁCIÓ / HOZZÁFÉRÉS</p><h1>Jogosultságkezelés</h1><p className="page-sub">Tagok létrehozása, hozzáférési jogosultságok, részlegek és fiókállapotok.</p></div><button className="button primary" onClick={() => setOpen(!open)}><Plus size={18}/> Új felhasználó</button></div>
+    <div className="page-heading"><div><p className="eyebrow">ADMINISZTRÁCIÓ / HOZZÁFÉRÉS</p><h1>Adminisztráció</h1><p className="page-sub">Felhasználók, motorok, checklist sablonok és adatbázis-karbantartás.</p></div><button className="button primary" onClick={() => setOpen(!open)}><Plus size={18}/> Új felhasználó</button></div>
     <div className="role-grid"><Card className="role-card"><div className="role-icon admin-icon"><ShieldCheck size={21}/></div><h3>Adminisztrátor</h3><p>Felhasználó- és jogosultságkezelés, valamint minden operátori művelet.</p></Card><Card className="role-card"><div className="role-icon operator-icon"><Wrench size={21}/></div><h3>Operátor</h3><p>Fékpadállapot módosítása, hibák kezelése és checklistek végrehajtása.</p></Card><Card className="role-card"><div className="role-icon viewer-icon"><Eye size={21}/></div><h3>Megfigyelő</h3><p>Állapotok, hibák és ellenőrzések megtekintése; módosítás nélkül.</p></Card></div>
     {open && <Card className="form-panel"><SectionTitle icon={<Plus size={19}/>} title="Új felhasználó hozzáadása" action={<button className="icon-btn" onClick={() => setOpen(false)}><X size={18}/></button>}/><form onSubmit={submit} className="member-form"><div className="form-field"><label>Felhasználónév (3–30, kisbetű)</label><input required pattern="[a-z0-9._-]{3,30}" value={username} onChange={e => setUsername(e.target.value)} placeholder="pl. elek.bela"/></div><div className="form-field"><label>Email-cím (belső Auth-azonosító)</label><input required type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="csapattag@example.com"/></div><div className="form-field"><label>Kezdeti jelszó (minimum 10 karakter)</label><input required type="password" minLength={10} value={password} onChange={e => setPassword(e.target.value)} placeholder="Legalább 10 karakter"/></div><div className="form-field"><label>Jogosultság</label><select value={role} onChange={e => setRole(e.target.value as Role)}><option value="viewer">Megfigyelő</option><option value="operator">Operátor</option><option value="admin">Adminisztrátor</option></select></div><div className="form-field"><label htmlFor="member-department">Részleg *</label><select id="member-department" required value={department} onChange={e => setDepartment(e.target.value as Department | '')}><option value="">Válassz részleget...</option><DepartmentOptions/></select></div><div className="form-hint"><ShieldCheck size={16}/> A fiók létrehozása csak az adminisztrátori szerverfunkción keresztül történhet.</div><button type="submit" className="button primary" disabled={busy || !isDepartment(department)}><Plus size={17}/> Felhasználó létrehozása</button></form></Card>}
     <Card className="list-panel"><SectionTitle icon={<UsersRound size={20}/>} title={`Csapattagok (${snap.members.length})`}/><div className="filter-bar"><div className="search-box"><Search size={18}/><input placeholder="Felhasználó keresése..." value={search} onChange={e => setSearch(e.target.value)}/></div></div><div className="member-table-wrap"><table className="member-table"><thead><tr><th>Felhasználó</th><th>Jogosultság</th><th>Részleg</th><th>Állapot</th><th>Regisztráció</th></tr></thead><tbody>{filtered.map(p => <tr key={p.id}><td className="member-person"><div className="member-id"><span className="avatar avatar-small">{p.username.slice(0,2).toUpperCase()}</span><div><strong>{p.username} {p.id === user.id && <span className="self-label">(te)</span>}</strong><small>{p.email}</small></div></div></td><td className="member-role"><span className="mobile-field-label">Jogosultság</span><select aria-label={`${p.username} jogosultsága`} className="table-select" disabled={busy || p.id === user.id} value={p.role} onChange={e => mutate(() => backend.editMember(p.id, { role: e.target.value as Role }))}><option value="viewer">Megfigyelő</option><option value="operator">Operátor</option><option value="admin">Adminisztrátor</option></select></td><td className="member-department"><span className="mobile-field-label">Részleg</span><select aria-label={`${p.username} részlege`} className="table-select" disabled={busy} value={p.department ?? ''} onChange={e => {const d = e.target.value; if (isDepartment(d)) void mutate(() => backend.editMember(p.id, { department: d }));}}><option value="" disabled>Nincs hozzárendelve</option><DepartmentOptions/></select></td><td className="member-state"><span className="mobile-field-label">Fiókállapot</span><button aria-label={`${p.username} fiókállapota`} aria-pressed={p.is_active} className={`account-toggle ${p.is_active ? 'enabled' : 'disabled'}`} disabled={busy || p.id === user.id} onClick={() => mutate(() => backend.editMember(p.id, { is_active: !p.is_active }))}><span className="toggle-track"/><span>{p.is_active ? 'Aktív' : 'Letiltva'}</span></button></td><td className="member-date"><span className="mobile-field-label">Regisztráció</span>{dateString(p.created_at)}</td></tr>)}</tbody></table>{!filtered.length && <div className="empty padded">Nem található megfelelő felhasználó.</div>}</div></Card>
@@ -422,12 +485,12 @@ export default function App() {
   const activeIssues = useMemo(() => snap ? listOpenIssues(snap.issues).length : 0, [snap]);
   if (initializing) return <div className="loading-screen"><Brand/><span><RefreshCw size={17} className="spin"/> Rendszer betöltése...</span></div>;
   if (!user) return <Login onLogin={p => { setUser(p); setError(''); }} />;
-  return <div className="app-shell"><Sidebar tab={tab} setTab={navigate} user={user} logout={() => void logout()} activeIssues={activeIssues}/><main className="main-area"><div className="topbar"><div className="mobile-brand"><Brand compact/></div><div className="breadcrumb"><span>SZENGINE</span><ChevronRight size={15}/><span>TESTBENCH</span><ChevronRight size={15}/><strong>{tab === 'dashboard' ? 'Áttekintés' : tab === 'issues' ? 'Hibajegyek' : tab === 'checklists' ? 'Checklistek' : tab === 'runs' ? 'Járatások' : 'Jogosultságok'}</strong></div><div className="topbar-right"><span className="topbar-date">{new Date(tick).toLocaleDateString('hu-HU', { month: 'long', day: 'numeric', weekday: 'long' })}</span><button className="top-refresh" aria-label="Frissítés" title="Adatok frissítése" onClick={() => void refresh()}><RefreshCw size={17}/></button><div className="topbar-avatar" title={`${user.username} · ${roleName[user.role]}`}>{user.username.slice(0,2).toUpperCase()}</div><button className="mobile-logout" aria-label="Kijelentkezés" title="Kijelentkezés" onClick={() => void logout()}><LogOut size={21}/></button></div></div><nav className="mobile-nav" aria-label="Mobil navigáció">
+  return <div className="app-shell"><Sidebar tab={tab} setTab={navigate} user={user} logout={() => void logout()} activeIssues={activeIssues}/><main className="main-area"><div className="topbar"><div className="mobile-brand"><Brand compact/></div><div className="breadcrumb"><span>SZENGINE</span><ChevronRight size={15}/><span>TESTBENCH</span><ChevronRight size={15}/><strong>{tab === 'dashboard' ? 'Áttekintés' : tab === 'issues' ? 'Hibajegyek' : tab === 'checklists' ? 'Checklistek' : tab === 'runs' ? 'Járatások' : 'Admin'}</strong></div><div className="topbar-right"><span className="topbar-date">{new Date(tick).toLocaleDateString('hu-HU', { month: 'long', day: 'numeric', weekday: 'long' })}</span><button className="top-refresh" aria-label="Frissítés" title="Adatok frissítése" onClick={() => void refresh()}><RefreshCw size={17}/></button><div className="topbar-avatar" title={`${user.username} · ${roleName[user.role]}`}>{user.username.slice(0,2).toUpperCase()}</div><button className="mobile-logout" aria-label="Kijelentkezés" title="Kijelentkezés" onClick={() => void logout()}><LogOut size={21}/></button></div></div><nav className="mobile-nav" aria-label="Mobil navigáció">
     <button aria-current={tab === 'dashboard' ? 'page' : undefined} className={tab === 'dashboard' ? 'active' : ''} onClick={() => navigate('dashboard')}><LayoutDashboard size={21}/><span>Főoldal</span></button>
     <button aria-current={tab === 'issues' ? 'page' : undefined} className={tab === 'issues' ? 'active' : ''} onClick={() => navigate('issues')}><span className="mobile-nav-icon"><FileWarning size={21}/>{activeIssues > 0 && <span className="mobile-count">{activeIssues > 99 ? '99+' : activeIssues}</span>}</span><span>Hibák</span></button>
     <button aria-current={tab === 'checklists' ? 'page' : undefined} className={tab === 'checklists' ? 'active' : ''} onClick={() => navigate('checklists')}><ClipboardCheck size={21}/><span>Checklist</span></button>
     <button aria-current={tab === 'runs' ? 'page' : undefined} className={tab === 'runs' ? 'active' : ''} onClick={() => navigate('runs')}><History size={21}/><span>Járatások</span></button>
-    {user.role === 'admin' && <button aria-current={tab === 'members' ? 'page' : undefined} className={tab === 'members' ? 'active' : ''} onClick={() => navigate('members')}><UsersRound size={21}/><span>Jogok</span></button>}
+    {user.role === 'admin' && <button aria-current={tab === 'members' ? 'page' : undefined} className={tab === 'members' ? 'active' : ''} onClick={() => navigate('members')}><UsersRound size={21}/><span>Admin</span></button>}
     </nav><div className="content">
     {error && <div className="global-error" role="alert"><AlertTriangle size={17}/><span>{error}</span><button onClick={() => setError('')} aria-label="Hibaüzenet bezárása"><X size={17}/></button></div>}
     {!snap ? <div className="content-loading"><RefreshCw size={23} className="spin"/> Adatok betöltése...</div> : <>
@@ -435,7 +498,7 @@ export default function App() {
       {tab === 'issues' && <Issues key={faultRun?.id??"general"} initialNew={initialNew} faultRun={faultRun} onReturn={()=>navigate(snap.workflowRuns.some(r=>r.id===faultRun?.id&&isOpen(r))?'checklists':'runs')} snap={snap} user={user} mutate={mutate} busy={busy}/>}
       {tab === 'checklists' && <Workflow onFaultIssue={r=>navigate('issues',{newIssue:true,faultRun:r})} snap={snap} user={user} mutate={mutate} busy={busy}/>}
       {tab === 'runs' && <RunHistory snap={snap} onActive={()=>navigate('checklists')} onFaultIssue={user.role!=='viewer'?r=>navigate('issues',{newIssue:true,faultRun:r}):undefined}/>}
-      {tab === 'members' && user.role === 'admin' && <><Members snap={snap} user={user} mutate={mutate} busy={busy}/><EngineAdmin snap={snap} mutate={mutate} busy={busy}/><ChecklistAdmin snap={snap} user={user} mutate={mutate} busy={busy}/></>}
+      {tab === 'members' && user.role === 'admin' && <><Members snap={snap} user={user} mutate={mutate} busy={busy}/><EngineAdmin snap={snap} mutate={mutate} busy={busy}/><DatabaseAdmin snap={snap} mutate={mutate} busy={busy}/><ChecklistAdmin snap={snap} user={user} mutate={mutate} busy={busy}/></>}
       <footer className="content-footer"><span>SZENGINE / TESTBENCH MANAGEMENT SYSTEM</span><span>V 0.5.0 · {backend.demoMode ? 'PREVIEW MODE' : 'SUPABASE CONNECTED'}</span></footer>
     </>}
   </div></main></div>;
