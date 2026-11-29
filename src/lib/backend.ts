@@ -1,15 +1,16 @@
 import { DemoWorkflow, type RunAction, type ActionData } from './workflowDemo';
 import type { Run, WorkflowTemplate, DirectoryMember, TemplatePoint } from './workflowTypes';
 import { demoMode, supabase } from './supabase';
-import type { BenchState, BenchStatus, ChecklistKind, Issue, Profile, Role, Snapshot, StatusEvent } from './types';
+import type { BenchState, BenchStatus, ChecklistKind, Department, Issue, Profile, Role, Snapshot, StatusEvent } from './types';
+import { isDepartment } from './types';
 
 const now = () => new Date().toISOString();
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3600000).toISOString();
 const id = () => globalThis.crypto?.randomUUID?.() ?? `demo-${Date.now()}-${Math.random()}`;
 const profiles: Profile[] = [
-  { id: 'demo-admin', username: 'dominik', email: 'dominik@demo.local', role: 'admin', is_active: true, created_at: hoursAgo(600) },
-  { id: 'demo-operator', username: 'operator', email: 'operator@demo.local', role: 'operator', is_active: true, created_at: hoursAgo(500) },
-  { id: 'demo-viewer', username: 'megfigyelo', email: 'viewer@demo.local', role: 'viewer', is_active: true, created_at: hoursAgo(200) },
+  { id: 'demo-admin', username: 'dominik', email: 'dominik@demo.local', role: 'admin', department: null, is_active: true, created_at: hoursAgo(600) },
+  { id: 'demo-operator', username: 'operator', email: 'operator@demo.local', role: 'operator', department: 'testbench', is_active: true, created_at: hoursAgo(500) },
+  { id: 'demo-viewer', username: 'megfigyelo', email: 'viewer@demo.local', role: 'viewer', department: 'electronics', is_active: true, created_at: hoursAgo(200) },
 ];
 let demoUser: Profile | null = null;
 let demoPasswords: Record<string, string> = { dominik: 'Demo12345!', operator: 'Demo12345!', megfigyelo: 'Demo12345!' };
@@ -17,9 +18,9 @@ const workflow = new DemoWorkflow();
 let demo: Snapshot = {
   state: { id: 1, status: 'idle', note: 'A fékpad készen áll a következő mérés előkészítésére.', last_run_at: hoursAgo(3.47), updated_at: hoursAgo(3.47), updated_by: 'demo-operator' },
   issues: [
-    { id: 'issue-1', title: 'Turbófordulatszám-jel ingadozása', description: 'A szenzorjel ellenőrzése a következő mérés előtt szükséges.', priority: 'high', status: 'in_progress', estimated_fix_at: new Date(Date.now() + 86400000).toISOString(), created_by: 'demo-operator', created_at: hoursAgo(22), updated_at: hoursAgo(8) },
-    { id: 'issue-2', title: 'Hűtőfolyadék-hőmérséklet csatorna', description: 'A jeladó csatlakozásának ellenőrzése.', priority: 'medium', status: 'active', estimated_fix_at: null, created_by: 'demo-admin', created_at: hoursAgo(7), updated_at: hoursAgo(7) },
-    { id: 'issue-3', title: 'Fékpadi fordulatszám-jel ellenőrzése', description: 'Kábel rögzítve, jel ellenőrizve.', priority: 'low', status: 'done', estimated_fix_at: null, created_by: 'demo-operator', created_at: hoursAgo(96), updated_at: hoursAgo(55) },
+    { id: 'issue-1', responsible_department: 'electronics', title: 'Turbófordulatszám-jel ingadozása', description: 'A szenzorjel ellenőrzése a következő mérés előtt szükséges.', priority: 'high', status: 'in_progress', estimated_fix_at: new Date(Date.now() + 86400000).toISOString(), created_by: 'demo-operator', created_at: hoursAgo(22), updated_at: hoursAgo(8) },
+    { id: 'issue-2', responsible_department: null, title: 'Hűtőfolyadék-hőmérséklet csatorna', description: 'A jeladó csatlakozásának ellenőrzése.', priority: 'medium', status: 'active', estimated_fix_at: null, created_by: 'demo-admin', created_at: hoursAgo(7), updated_at: hoursAgo(7) },
+    { id: 'issue-3', responsible_department: 'testbench', title: 'Fékpadi fordulatszám-jel ellenőrzése', description: 'Kábel rögzítve, jel ellenőrizve.', priority: 'low', status: 'done', estimated_fix_at: null, created_by: 'demo-operator', created_at: hoursAgo(96), updated_at: hoursAgo(55) },
   ],
   events: [
     { id: 'event-1', from_status: 'running', to_status: 'idle', note: 'Mérés befejezve.', changed_at: hoursAgo(3.47), changed_by: 'demo-operator' },
@@ -112,7 +113,8 @@ export const backend = {
     const { error } = await supabase!.rpc('set_bench_status', { new_status: status, new_note: note });
     if (error) err(error.message);
   },
-  async addIssue(input: Pick<Issue, 'title' | 'description' | 'priority' | 'estimated_fix_at' | 'workflow_run_id'>, profile: Profile) {
+  async addIssue(input: Pick<Issue, 'title' | 'description' | 'priority' | 'estimated_fix_at' | 'workflow_run_id'> & { responsible_department: Department }, profile: Profile) {
+    if (!isDepartment(input.responsible_department)) return err('Válassz felelős részleget.');
     if (demoMode) {
       if (!demoUser || !demoUser.is_active || demoUser.role === 'viewer' || demoUser.id !== profile.id) return err('Nincs operátori jogosultság.');
       if (input.workflow_run_id && !workflow.runs.some(r=>r.id===input.workflow_run_id && r.stop_fault)) return err('A hiba miatti leállítás nem található.');
@@ -122,8 +124,10 @@ export const backend = {
     const { error } = await supabase!.from('issues').insert(input);
     if (error) err(error.message);
   },
-  async updateIssue(issueId: string, patch: Partial<Pick<Issue, 'status' | 'estimated_fix_at'>>) {
+  async updateIssue(issueId: string, patch: Partial<Pick<Issue, 'status' | 'estimated_fix_at'>> & { responsible_department?: Department }) {
+    if ('responsible_department' in patch && !isDepartment(patch.responsible_department)) return err('Érvénytelen felelős részleg.');
     if (demoMode) {
+      if (!demoUser?.is_active || demoUser.role === 'viewer') return err('Nincs operátori jogosultság.');
       demo.issues = demo.issues.map(x => x.id === issueId ? { ...x, ...patch, updated_at: now() } : x);
       emit(); return;
     }
@@ -138,17 +142,22 @@ export const backend = {
     if(demoMode) { if(!demoUser) return err('Nincs belépés.'); workflow.saveTemplate(demoUser,kind,revision,items);emit();return; }
     const {error}=await supabase!.rpc('workflow_save_template',{p_kind:kind,p_revision:revision,p_items:items});if(error)err(error.message);
   },
-  async createMember(input: { username: string; email: string; password: string; role: Role }) {
+  async createMember(input: { username: string; email: string; password: string; role: Role; department: Department }) {
+    if (!isDepartment(input.department)) return err('Válassz részleget.');
     if (demoMode) {
+      if (!demoUser?.is_active || demoUser.role !== 'admin') return err('Csak adminisztrátornak engedélyezett.');
       if (profiles.some(x => x.username === input.username)) return err('Ez a felhasználónév már létezik.');
-      const p: Profile = { id: id(), username: input.username, email: input.email, role: input.role, is_active: true, created_at: now() };
+      const p: Profile = { id: id(), username: input.username, email: input.email, role: input.role, department: input.department, is_active: true, created_at: now() };
       profiles.push(p); demoPasswords = { ...demoPasswords, [input.username]: input.password }; emit(); return;
     }
     const { data, error } = await supabase!.functions.invoke('admin-create-user', { body: input });
     if (error || data?.error) err(data?.error ?? error!.message);
   },
-  async editMember(userId: string, patch: Partial<Pick<Profile, 'role' | 'is_active'>>) {
+  async editMember(userId: string, patch: Partial<Pick<Profile, 'role' | 'is_active' | 'department'>>) {
+    if ('department' in patch && patch.department !== null && !isDepartment(patch.department)) return err('Érvénytelen részleg.');
     if (demoMode) {
+      if (!demoUser?.is_active || demoUser.role !== 'admin') return err('Csak adminisztrátornak engedélyezett.');
+      if (userId === demoUser.id && (('role' in patch && patch.role !== demoUser.role) || patch.is_active === false)) return err('Saját admin jogosultság vagy fiók nem módosítható.');
       const p = profiles.find(x => x.id === userId);
       if (p) Object.assign(p, patch);
       emit(); return;

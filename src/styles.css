@@ -837,3 +837,9 @@ body {
 /* V5: explicit N/A, fault-linked issue workflow */
 .wf-counts{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:13px;margin:12px 0;color:var(--sz-muted);align-items:center}.wf-counts strong{color:#23734c}.wf-skip-label,.wf-point-row .wf-skip-label{color:#946017!important;font-weight:650}.wf-progress{display:flex}.wf-progress>.wf-skip-progress{background:#d6a049}.wf-skip-help{font-size:13px;line-height:1.55}.wf-point-row{display:flex;align-items:center;gap:12px;border-top:1px solid var(--sz-border);padding-right:2px}.wf-point-row .check-item{flex:1;min-width:0;border:0!important;overflow-wrap:anywhere}.wf-point-row .check-item>span:last-child{min-width:0}.wf-na{flex-shrink:0;min-width:52px;min-height:44px;padding:8px 10px}.wf-na.wf-na-selected{background:#fff3dc;border-color:#dcad61;color:#80520e}.wf-point-skipped{background:#fffaf0}.wf-fault-history{padding:12px 14px;border:1px solid #e8c4c5;border-radius:8px;background:#fff7f7;margin:12px 0}.wf-fault-history strong{color:#a4161c}.wf-fault-history p{margin:8px 0 0}.wf-notice .button{flex-shrink:0;white-space:normal}.wf-notice{flex-wrap:wrap}.wf-notice>span{flex:1;min-width:120px}.wf-notice>.button{margin-left:auto}
 @media(max-width:600px){.wf-point-row{gap:6px}.wf-na{min-width:48px;min-height:48px;font-size:12px}.wf-counts{gap:6px 12px;font-size:12px}.wf-notice>.button{width:100%;margin-left:0}.wf-point-row .check-item{padding-left:0;padding-right:0}}
+
+/* Department assignment and filtering */
+.issue-summary .issue-department { color:var(--sz-ink); font-weight:700; margin-top:4px; }
+.filter-bar { flex-wrap:wrap; }
+.member-table { min-width:850px; }
+@media (max-width:800px) { .member-table { min-width:0; } .member-department { grid-column:auto; } .filter-bar .filter-select { width:100%; align-self:stretch; } }

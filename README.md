@@ -2,6 +2,8 @@
 
 **V5 update: [V5_FRISSITES.md](V5_FRISSITES.md).** Apply `003_skip_and_fault_issue.sql` after migrations 001 and 002. V4 history is retained.
 
+**Részlegek frissítése:** [DEPARTMENTS.md](DEPARTMENTS.md) — a 004 SQL migráció és az `admin-create-user` újratelepítése szükséges.
+
 **React + TypeScript + Vite | Supabase Auth + PostgreSQL + Realtime | GitHub Pages**
 
 Prototype for documenting and monitoring the SZEngine engine testbench. UI language: Hungarian. The application follows the attached flowchart: Login → main page (bench status) → error reporting / checklists, with an administrator-only member-management view.

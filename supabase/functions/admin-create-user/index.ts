@@ -25,11 +25,12 @@ Deno.serve(async (req) => {
       .select('role, is_active').eq('id', authData.user.id).single();
     if (!caller?.is_active || caller.role !== 'admin') return response({ error: 'Csak adminisztrátornak engedélyezett.' }, 403);
 
-    const { username, email, password, role } = await req.json();
+    const { username, email, password, role, department } = await req.json();
     if (typeof username !== 'string' || !/^[a-z0-9._-]{3,30}$/.test(username) ||
       typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 ||
       typeof password !== 'string' || password.length < 10 || password.length > 200 ||
-      !['admin', 'operator', 'viewer'].includes(role)) {
+      !['admin', 'operator', 'viewer'].includes(role) ||
+      (department !== undefined && !['application', 'testbench', 'electronics'].includes(department))) {
       return response({ error: 'Hibás adatok. A jelszó legalább 10 karakter legyen.' }, 400);
     }
     const { data: userCreation, error: createError } = await admin.auth.admin.createUser({
@@ -42,7 +43,7 @@ Deno.serve(async (req) => {
       return response({ error: createError?.message ?? 'Nem sikerült létrehozni a felhasználót.' }, 400);
     }
     const { error: roleError } = await admin.from('profiles')
-      .update({ role }).eq('id', userCreation.user.id);
+      .update({ role, ...(department === undefined ? {} : { department }) }).eq('id', userCreation.user.id);
     if (roleError) {
       await admin.auth.admin.deleteUser(userCreation.user.id);
       return response({ error: 'Nem sikerült beállítani a jogosultságot.' }, 500);
