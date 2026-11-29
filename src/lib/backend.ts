@@ -92,7 +92,7 @@ export const backend = {
       profile.role === 'admin' ? supabase!.from('profiles').select('*').order('created_at') : Promise.resolve({ data: [], error: null }),
     ] as const;
     const [state, events, members] = await Promise.all(q);
-    const [wt, dir, own, counters] = await Promise.all([supabase!.from('workflow_templates').select('*'),supabase!.rpc('workflow_member_directory'),supabase!.from('profiles').select('department').eq('id',profile.id).single(),supabase!.from('engine_counters').select('*').order('motor')]);
+    const [wt, dir, own, counters] = await Promise.all([supabase!.from('workflow_templates').select('*'),supabase!.rpc('workflow_member_directory'),supabase!.from('profiles').select('department').eq('id',profile.id).single(),supabase!.from('engine_counters').select('*').order('name')]);
     if(counters.error)err(counters.error.message);
     if(own.error) err(own.error.message);
     const issues:Issue[]=[];
@@ -183,6 +183,11 @@ export const backend = {
     if (demoMode) { if(!demoUser) return err('Nincs belépés.'); workflow.submitChecklist(demoUser,profiles,demo.state.status,runId,stage,draft,finalHours); emit(); return; }
     const {error}=await supabase!.rpc('workflow_submit_checklist',{p_run_id:runId,p_stage:stage,p_expected_items:draft.expectedItems,p_expected_setup:draft.expectedSetup,p_resolutions:draft.resolutions,p_final_hours:finalHours});
     if(error) err(error.message);
+  },
+  async manageEngine(action:'create'|'archive'|'restore',engineId:string|null,name='') {
+    if(demoMode){if(!demoUser)return err('Nincs belépés.');workflow.manageEngine(demoUser,action,engineId,name);emit();return;}
+    const {error}=await supabase!.rpc('manage_engine',{p_action:action,p_engine_id:engineId,p_name:name});
+    if(error)err(error.message);
   },
   async correctEngineHours(motor:EngineMotor,expected:number|null,hours:number,reason:string) {
     if(demoMode){if(!demoUser)return err('Nincs belépés.');workflow.correctEngineHours(demoUser,motor,expected,hours,reason);emit();return;}

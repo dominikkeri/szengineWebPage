@@ -3,12 +3,19 @@ export const setupOptions = {
   motor: ['OEM', 'GEN1'], intake: ['NA', 'SK1', 'NGT'], exhaust: ['NA', 'SK1', 'NGT'],
   muffler: ['Raceshop', 'Gabi', 'RC-1 dob'], cam: ['OEM', 'Állítható', 'Roulett'],
 } as const;
-export const setupLabels = { motor: 'Motor', intake: 'Szívórendszer', exhaust: 'Leömlő', muffler: 'Kipufogó dob', cam: 'Veztengely' } as const;
-export type Setup = Record<keyof typeof setupOptions, string> & { responsible_id: string; map: string; purpose: string; attendees: string; initial_hours: number | null };
-export type SavedSetup = Setup & { responsible_name: string };
-export type EngineMotor = typeof setupOptions.motor[number];
-export type EngineCounter = { motor:EngineMotor; hours:number|null; updated_at:string|null; updated_name:string|null };
-export const isEngineMotor = (v:string):v is EngineMotor => (setupOptions.motor as readonly string[]).includes(v);
+export const setupLabels = { motor: 'Blokk', intake: 'Szívórendszer', exhaust: 'Leömlő', muffler: 'Kipufogó dob', cam: 'Veztengely' } as const;
+export type Setup = Record<keyof typeof setupOptions, string> & { engine_id?: string; responsible_id: string; map: string; purpose: string; attendees: string; initial_hours: number | null };
+export type SavedSetup = Setup & { responsible_name: string; engine_name?: string };
+// The existing database key "motor" now identifies an individual engine.
+export type EngineMotor = string;
+export type EngineCounter = { motor:EngineMotor; name:string; is_active:boolean; hours:number|null; updated_at:string|null; updated_name:string|null };
+export const engineKey = (s:Setup):string => s.engine_id ?? s.motor;
+export const engineLabel = (s:SavedSetup):string => s.engine_name ?? ('Korábbi '+s.motor+' motor');
+export function resolveEngine(setup:Setup,counters:readonly EngineCounter[]):EngineCounter {
+  const c=counters.find(c=>c.motor===engineKey(setup)&&c.is_active);
+  if(!c)throw Error('Válassz aktív motort.');
+  return c;
+}
 export const validEngineHours = (v:unknown):v is number => typeof v==='number' && Number.isFinite(v) && v>=0 && v<=10000000;
 export function validateFinalHours(initial:number|null, final:unknown): number {
   if(!validEngineHours(initial)||!validEngineHours(final)||final<initial) throw Error('A záró üzemóra nem lehet kisebb a kezdő üzemóránál.');
@@ -23,7 +30,7 @@ export function engineHoursDelta(initial:number|null, final:number|null|undefine
   return validEngineHours(initial)&&validEngineHours(final)&&final>=initial ? final-initial : null;
 }
 export function validateCounterSetup(setup:Setup,counters:readonly EngineCounter[]):void {
-  const saved=counters.find(c=>c.motor===setup.motor)?.hours;
+  const saved=resolveEngine(setup,counters).hours;
   if(saved!=null&&setup.initial_hours!==saved)throw Error('A kezdő üzemóra eltér a motor számlálójától. Frissítsd a setupot.');
 }
 export type WorkflowStage = 'preparing' | 'ready' | 'running' | 'shutdown' | 'completed' | 'cancelled';
@@ -81,6 +88,7 @@ export function previousSetup(runs: readonly Run[], user: DirectoryMember): { se
       if ((setupOptions[key] as readonly string[]).includes(value)) setup[key] = value;
     }
     setup.map = source.setup.map;
+    setup.engine_id = engineKey(source.setup);
   }
   return { setup, source };
 }

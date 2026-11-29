@@ -1,6 +1,6 @@
 import type { BenchStatus, ChecklistKind, Profile } from './types';
 import { workflowSeed } from './workflowSeed';
-import { allResolved, isOpen, validateSetup, validateTemplate, batchChecklist, draftMatches, validateCounterSetup, validateFinalHours, validEngineHours, isEngineMotor, type EngineCounter, type EngineMotor, type ChecklistDraft, type ChecklistStage, type Run, type Setup, type TemplatePoint, type WorkflowTemplate } from './workflowTypes';
+import { allResolved, isOpen, validateSetup, validateTemplate, batchChecklist, draftMatches, validateCounterSetup, validateFinalHours, validEngineHours, resolveEngine, type EngineCounter, type EngineMotor, type ChecklistDraft, type ChecklistStage, type Run, type Setup, type TemplatePoint, type WorkflowTemplate } from './workflowTypes';
 const copy = <T>(x:T):T => JSON.parse(JSON.stringify(x));
 const now = () => new Date().toISOString();
 const id = () => globalThis.crypto?.randomUUID?.() ?? `demo-${Date.now()}-${Math.random()}`;
@@ -9,12 +9,26 @@ export type ActionData = { setup?: Setup; point_id?: string; checked?: boolean; 
 export class DemoWorkflow {
   templates: WorkflowTemplate[] = copy(workflowSeed);
   runs: Run[] = [];
-  engineCounters: EngineCounter[] = ['OEM','GEN1'].map(motor=>({motor:motor as EngineMotor,hours:null,updated_at:null,updated_name:null}));
+  engineCounters: EngineCounter[] = ['OEM','GEN1'].map(motor=>({motor,name:'Korábbi '+motor+' motor',is_active:true,hours:null,updated_at:null,updated_name:null}));
+  manageEngine(actor:Profile,action:'create'|'archive'|'restore',engineId:string|null,name:string) {
+    if(!actor.is_active||actor.role!=='admin')throw Error('Csak adminisztrátori jogosultsággal módosítható.');
+    if(this.active())throw Error('Aktív járatás közben nem módosítható.');
+    if(action==='create'){
+      const clean=name.trim();
+      if(!clean||clean.length>80||this.engineCounters.some(c=>c.is_active&&c.name.toLowerCase()===clean.toLowerCase()))throw Error('Érvénytelen vagy már létező motornév.');
+      this.engineCounters.push({motor:id(),name:clean,is_active:true,hours:null,updated_at:null,updated_name:null});
+    }else{
+      const c=this.engineCounters.find(c=>c.motor===engineId);
+      if(!c)throw Error('A motor nem található.');
+      if(action==='restore'&&this.engineCounters.some(x=>x!==c&&x.is_active&&x.name.toLowerCase()===c.name.toLowerCase()))throw Error('A név már használatban van.');
+      c.is_active=action==='restore';
+    }
+  }
   correctEngineHours(actor:Profile, motor:EngineMotor, expected:number|null, hours:number, reason:string) {
     if(!actor.is_active||actor.role!=='admin')throw Error('Csak adminisztrátori jogosultsággal módosítható.');
     if(this.active())throw Error('Aktív járatás közben nem módosítható.');
     const c=this.engineCounters.find(c=>c.motor===motor);
-    if(!c||!validEngineHours(hours)||!reason.trim()||reason.length>500)throw Error('Érvénytelen üzemóra vagy indoklás.');
+    if(!c||!c.is_active||!validEngineHours(hours)||!reason.trim()||reason.length>500)throw Error('Érvénytelen üzemóra vagy indoklás.');
     if(c.hours!==expected)throw Error('A számláló időközben változott.');
     Object.assign(c,{hours,updated_at:now(),updated_name:actor.username});
   }
@@ -28,12 +42,11 @@ export class DemoWorkflow {
     const items=batchChecklist(stage==='preparing'?r.pre_items:r.post_items,draft.resolutions,actor,stamp);
     if (stage==='preparing') {
       const setup=validateSetup(r.setup,members.filter(p=>p.is_active));
-      validateCounterSetup(setup,this.engineCounters);
+      validateCounterSetup(setup,this.engineCounters);const engine=resolveEngine(setup,this.engineCounters);Object.assign(setup,{engine_id:engine.motor,engine_name:engine.name});
       Object.assign(r,{pre_items:items,setup,stage:'ready',pre_completed_at:stamp,pre_completed_name:actor.username});
     } else {
       const final=validateFinalHours(r.setup.initial_hours,finalHours);
-      const c=this.engineCounters.find(c=>c.motor===r.setup.motor);
-      if(!c||!isEngineMotor(r.setup.motor))throw Error('Ismeretlen motor.');
+      const c=resolveEngine(r.setup,this.engineCounters);
       Object.assign(r,{post_items:items,stage:'completed',final_hours:final,closed_at:stamp,closed_name:actor.username});
       Object.assign(c,{hours:final,updated_at:stamp,updated_name:actor.username});
     }
@@ -51,7 +64,7 @@ export class DemoWorkflow {
     if(action==='create') {
       if(active || status!=='idle') throw Error('Új járatás csak leállított, szabad fékpadon nyitható.');
       const setup=validateSetup(data.setup!,directory);
-      validateCounterSetup(setup,this.engineCounters);
+      validateCounterSetup(setup,this.engineCounters);const engine=resolveEngine(setup,this.engineCounters);Object.assign(setup,{engine_id:engine.motor,engine_name:engine.name});
       const pre=this.templates.find(t=>t.kind==='pre_start')!, post=this.templates.find(t=>t.kind==='shutdown')!;
       const snapshot=(t:WorkflowTemplate)=>t.items.map(i=>({...i,checked_at:null,checked_by:null,checked_name:null,skipped_at:null,skipped_by:null,skipped_name:null}));
       const r:Run={id:id(),number:(this.runs[0]?.number??0)+1,stage:'preparing',setup,created_at:stamp,created_by:actor.id,created_name:actor.username,pre_revision:pre.revision,post_revision:post.revision,pre_items:snapshot(pre),post_items:snapshot(post),pre_completed_at:null,pre_completed_name:null,started_at:null,started_name:null,stopped_at:null,stopped_name:null,closed_at:null,closed_name:null,stop_fault:false};
@@ -60,7 +73,7 @@ export class DemoWorkflow {
     if(!active || active.id!==runId) throw Error('A járatás már nem aktív.');
     const r=active;
     switch(action) {
-      case 'setup': if(r.stage!=='preparing') throw Error('A setup már nem szerkeszthető.'); {const setup=validateSetup(data.setup!,directory);validateCounterSetup(setup,this.engineCounters);r.setup=setup;} break;
+      case 'setup': if(r.stage!=='preparing') throw Error('A setup már nem szerkeszthető.'); {const setup=validateSetup(data.setup!,directory);validateCounterSetup(setup,this.engineCounters);const engine=resolveEngine(setup,this.engineCounters);Object.assign(setup,{engine_id:engine.motor,engine_name:engine.name});r.setup=setup;} break;
       case 'tick': {
         const list=r.stage==='preparing'?r.pre_items:r.stage==='shutdown'?r.post_items:null;
         const point=list?.find(i=>i.id===data.point_id);
