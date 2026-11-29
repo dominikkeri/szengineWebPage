@@ -3,7 +3,7 @@ import { Check, CheckCircle2, ClipboardCheck, ChevronDown, Plus, Power, History,
 import { backend } from './lib/backend';
 import type { Snapshot, Profile, ChecklistKind } from './lib/types';
 import { departmentLabel } from './lib/types';
-import { createChecklistDraft, draftDirty, draftMatches, pointOutcome, isOpen, previousSetup, type ChecklistDraft, type ChecklistStage, type ChecklistOutcome, type ChecklistResolution, type EngineCounter, estimatedEngineHours, validEngineHours, setupLabels, setupOptions, stageName, type Setup, type Run, type PointResult, type TemplatePoint, type WorkflowTemplate } from './lib/workflowTypes';
+import { createChecklistDraft, draftDirty, draftMatches, pointOutcome, isOpen, previousSetup, type ChecklistDraft, type ChecklistStage, type ChecklistOutcome, type ChecklistResolution, type EngineCounter, engineHoursDelta, setupLabels, setupOptions, stageName, type Setup, type Run, type PointResult, type TemplatePoint, type WorkflowTemplate } from './lib/workflowTypes';
 import type { RunAction, ActionData } from './lib/workflowDemo';
 type Props = { snap:Snapshot; user:Profile; busy:boolean; mutate:(fn:()=>Promise<unknown>)=>Promise<boolean> };
 const dt=(s:string|null)=>s?new Date(s).toLocaleString('hu-HU'):'—';
@@ -61,10 +61,10 @@ function BatchChecklist({run,stage,user,busy,canEdit,editing=false,mutate}:{run:
   const dirty=draftDirty(draft);
   const stale=!draftMatches(draft,run,stage);
   const complete=draft.resolutions.length>0&&draft.resolutions.every(r=>r.outcome!=='pending');
-  const suggested=estimatedEngineHours(run,Date.now());
-  const finalText=draft.finalHours??(suggested==null?'':String(suggested));
+  const finalText=draft.finalHours??'';
   const finalHours=finalText.trim()===''?null:Number(finalText);
-  const hoursOk=stage!=='shutdown'||(validEngineHours(finalHours)&&validEngineHours(run.setup.initial_hours)&&finalHours>=run.setup.initial_hours);
+  const delta=engineHoursDelta(run.setup.initial_hours,finalHours);
+  const hoursOk=stage!=='shutdown'||delta!==null;
   function persist(d:ChecklistDraft){
     setDraft(d);
     try{if(draftDirty(d))window.sessionStorage.setItem(storageKey,JSON.stringify(d));else window.sessionStorage.removeItem(storageKey);}catch{/* keep in memory */}
@@ -86,7 +86,7 @@ function BatchChecklist({run,stage,user,busy,canEdit,editing=false,mutate}:{run:
   return <>
     <div className="wf-batch-notice" role="status"><div><strong>{stale?'A checklist időközben megváltozott':dirty?'Nem mentett jelölések':'Helyi checklist kitöltés'}</strong><p>{stale?'Másik eszköz vagy a setup módosította a mentett adatokat. Töltsd újra a checklistet és ellenőrizd újra a pontokat.':'A pipák és az N/A jelölések az alsó lezárás gomb megnyomásakor kerülnek az adatbázisba. A piszkozat csak ezen a böngészőfülön érhető el.'}</p></div>{(stale||dirty)&&<button type="button" className="button secondary" disabled={busy} onClick={()=>{if(!dirty||window.confirm('Elveted a nem mentett jelöléseket?'))reset();}}>Jelölések újratöltése</button>}</div>
     <Points items={stale?items:draft.expectedItems} resolutions={stale?undefined:draft.resolutions} disabled={busy||stale||editing} onTick={(id,checked)=>mark(id,checked?'checked':'pending')} onSkip={(id,skipped)=>mark(id,skipped?'skipped':'pending')}/>
-    {stage==='shutdown'&&<div className="wf-engine-final"><h3>Záró üzemóra – {run.setup.motor}</h3><div className="wf-engine-hours-meta"><span>Kezdeti: <strong>{run.setup.initial_hours} h</strong></span><span>Időalapú becslés: <strong>{suggested??'—'} h</strong></span></div><label htmlFor={`final-hours-${run.id}`}>Tényleges üzemóra leállításkor (h)</label><input id={`final-hours-${run.id}`} type="number" inputMode="decimal" min={run.setup.initial_hours??0} max="10000000" step="any" value={finalText} disabled={busy||stale} onChange={e=>persist({...draft,finalHours:e.target.value})}/><p className="muted">Ellenőrizd a javasolt értéket a motor számlálójával. A megadott érték lesz a következő járatás kezdeti üzemórája.</p>{!hoursOk&&<p role="alert" className="wf-hours-error">Érvényes, a kezdő üzemóránál nem kisebb érték szükséges.</p>}</div>}
+    {stage==='shutdown'&&<div className="wf-engine-final"><h3>Záró üzemóra – {run.setup.motor}</h3><div className="wf-engine-hours-meta"><span>Kezdeti: <strong>{run.setup.initial_hours} h</strong></span><span>Üzemóra-növekmény: <strong>{delta===null?'—':delta.toLocaleString('hu-HU',{maximumFractionDigits:6})+' h'}</strong></span></div><label htmlFor={`final-hours-${run.id}`}>Tényleges üzemóra leállításkor (h)</label><input id={`final-hours-${run.id}`} type="number" inputMode="decimal" min={run.setup.initial_hours??0} max="10000000" step="any" placeholder="Írd be a záró üzemórát" value={finalText} disabled={busy||stale} onChange={e=>persist({...draft,finalHours:e.target.value})}/><p className="muted">Írd be a motor tényleges záró üzemóráját. A növekmény a záró és a kezdeti érték különbsége; a záró érték lesz a következő járatás kezdő üzemórája.</p>{finalText.trim()!==''&&!hoursOk&&<p role="alert" className="wf-hours-error">Érvényes, a kezdő üzemóránál nem kisebb érték szükséges.</p>}</div>}
     <button className="button primary wf-full" disabled={busy||stale||editing||!complete||!hoursOk} onClick={()=>void submit()}><CheckCircle2 size={18}/>{stage==='preparing'?'Indítás előtti ellenőrzés mentése és lezárása':'Checklist mentése és járatás lezárása'}</button>
   </>;
 }

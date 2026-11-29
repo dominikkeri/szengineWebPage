@@ -14,15 +14,13 @@ export function validateFinalHours(initial:number|null, final:unknown): number {
   if(!validEngineHours(initial)||!validEngineHours(final)||final<initial) throw Error('A záró üzemóra nem lehet kisebb a kezdő üzemóránál.');
   return final;
 }
-export function estimatedEngineHours(run:Run, tick:number):number|null {
-  const initial=run.setup.initial_hours;
-  if(!validEngineHours(initial))return null;
+// Operating hours come exclusively from confirmed meter readings, never timestamps.
+export function recordedEngineHours(run:Run):number|null {
   if(validEngineHours(run.final_hours))return run.final_hours;
-  if(!run.started_at)return initial;
-  const start=Date.parse(run.started_at);
-  const end=run.stopped_at?Date.parse(run.stopped_at):tick;
-  if(!Number.isFinite(start)||!Number.isFinite(end))return initial;
-  return Math.max(initial,Math.round((initial+Math.max(0,end-start)/3600000)*1000)/1000);
+  return validEngineHours(run.setup.initial_hours)?run.setup.initial_hours:null;
+}
+export function engineHoursDelta(initial:number|null, final:number|null|undefined):number|null {
+  return validEngineHours(initial)&&validEngineHours(final)&&final>=initial ? final-initial : null;
 }
 export function validateCounterSetup(setup:Setup,counters:readonly EngineCounter[]):void {
   const saved=counters.find(c=>c.motor===setup.motor)?.hours;

@@ -2,7 +2,7 @@
 
 **V5 update: [V5_FRISSITES.md](V5_FRISSITES.md).** Apply `003_skip_and_fault_issue.sql` after migrations 001 and 002. V4 history is retained.
 
-**Motor üzemóra:** 009_engine_hours.sql migráció szükséges (008 után). OEM és GEN1 külön számláló; a kezdeti érték a mentett számlálóból töltődik, leállításkor a záró érték a checklist csomaggal együtt mentődik. A futás közbeni időalapú becslés nem hardveres mérés. Admin kézi korrekció csak aktív járatás nélkül, indoklással. Régi járatások záró értéke ismeretlen marad. Az új migráció után a régi frontend nem tud lezárni záró üzemóra nélkül.
+**Motor üzemóra:** 009_engine_hours.sql migráció szükséges (008 után). OEM és GEN1 külön számláló; a kezdeti érték a mentett számlálóból töltődik, leállításkor a záró érték a checklist csomaggal együtt mentődik. Nincs időalapú becslés: a járatás növekménye kizárólag a kézzel megadott záró és kezdő üzemóra különbsége. A záró mező üresen indul és kötelező; a kijelzett számláló mentésig nem növekszik. Admin kézi korrekció csak aktív járatás nélkül, indoklással. Régi járatások záró értéke ismeretlen marad. Az új migráció után a régi frontend nem tud lezárni záró üzemóra nélkül.
 
 **Checklist csomagolt mentés:** futtasd a `008_checklist_batch.sql` migrációt a 007 után. A pipák és N/A jelölések helyi, böngészőfülhöz kötött piszkozatban maradnak; az alsó lezárás gomb egy RPC-ben menti a pontokat és az állapotváltást. Másik eszköz módosításakor újratöltés szükséges. A szerver a mentés időpontját és a bejelentkezett mentőt rögzíti az új pontoknál; a már mentett, változatlan pontok eredeti adatai megmaradnak.
 
