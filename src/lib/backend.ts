@@ -18,9 +18,9 @@ const workflow = new DemoWorkflow();
 let demo: Snapshot = {
   state: { id: 1, status: 'idle', note: 'A fékpad készen áll a következő mérés előkészítésére.', last_run_at: hoursAgo(3.47), updated_at: hoursAgo(3.47), updated_by: 'demo-operator' },
   issues: [
-    { id: 'issue-1', responsible_department: 'electronics', title: 'Turbófordulatszám-jel ingadozása', description: 'A szenzorjel ellenőrzése a következő mérés előtt szükséges.', priority: 'high', status: 'in_progress', estimated_fix_at: new Date(Date.now() + 86400000).toISOString(), created_by: 'demo-operator', created_at: hoursAgo(22), updated_at: hoursAgo(8) },
-    { id: 'issue-2', responsible_department: null, title: 'Hűtőfolyadék-hőmérséklet csatorna', description: 'A jeladó csatlakozásának ellenőrzése.', priority: 'medium', status: 'active', estimated_fix_at: null, created_by: 'demo-admin', created_at: hoursAgo(7), updated_at: hoursAgo(7) },
-    { id: 'issue-3', responsible_department: 'testbench', title: 'Fékpadi fordulatszám-jel ellenőrzése', description: 'Kábel rögzítve, jel ellenőrizve.', priority: 'low', status: 'done', estimated_fix_at: null, created_by: 'demo-operator', created_at: hoursAgo(96), updated_at: hoursAgo(55) },
+    { id: 'issue-1', responsible_department: 'electronics', title: 'Turbófordulatszám-jel ingadozása', description: 'A szenzorjel ellenőrzése a következő mérés előtt szükséges.', priority: 'high', status: 'in_progress', estimated_fix_at: new Date(Date.now() + 86400000).toISOString(), created_by: 'demo-operator', created_name: 'operator', created_at: hoursAgo(22), updated_at: hoursAgo(8) },
+    { id: 'issue-2', responsible_department: null, title: 'Hűtőfolyadék-hőmérséklet csatorna', description: 'A jeladó csatlakozásának ellenőrzése.', priority: 'medium', status: 'active', estimated_fix_at: null, created_by: 'demo-admin', created_name: 'dominik', created_at: hoursAgo(7), updated_at: hoursAgo(7) },
+    { id: 'issue-3', responsible_department: 'testbench', title: 'Fékpadi fordulatszám-jel ellenőrzése', description: 'Kábel rögzítve, jel ellenőrizve.', priority: 'low', status: 'done', estimated_fix_at: null, created_by: 'demo-operator', created_name: 'operator', created_at: hoursAgo(96), updated_at: hoursAgo(55) },
   ],
   events: [
     { id: 'event-1', from_status: 'running', to_status: 'idle', note: 'Mérés befejezve.', changed_at: hoursAgo(3.47), changed_by: 'demo-operator' },
@@ -120,7 +120,7 @@ export const backend = {
     if (demoMode) {
       if (!demoUser || !demoUser.is_active || demoUser.role === 'viewer' || demoUser.id !== profile.id) return err('Nincs operátori jogosultság.');
       if (input.workflow_run_id && !workflow.runs.some(r=>r.id===input.workflow_run_id && r.stop_fault)) return err('A hiba miatti leállítás nem található.');
-      demo.issues.unshift({ id: id(), ...input, status: 'active', created_by: profile.id, created_at: now(), updated_at: now() });
+      demo.issues.unshift({ id: id(), ...input, status: 'active', created_by: demoUser.id, created_name: demoUser.username, created_at: now(), updated_at: now() });
       emit(); return;
     }
     const { error } = await supabase!.from('issues').insert(input);

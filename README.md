@@ -2,6 +2,8 @@
 
 **V5 update: [V5_FRISSITES.md](V5_FRISSITES.md).** Apply `003_skip_and_fault_issue.sql` after migrations 001 and 002. V4 history is retained.
 
+**Hibajegy létrehozójának neve:** a `006_issue_creator.sql` migráció a bejelentkezett létrehozó felhasználónevét rögzíti és a régi hibajegyeket is kiegészíti. A 005 után futtatandó.
+
 **Hibajegy áttekintés és törlés:** [ISSUE_ARCHIVE.md](ISSUE_ARCHIVE.md) — 005 migráció szükséges.
 
 **Részlegek frissítése:** [DEPARTMENTS.md](DEPARTMENTS.md) — a 004 SQL migráció és az `admin-create-user` újratelepítése szükséges.

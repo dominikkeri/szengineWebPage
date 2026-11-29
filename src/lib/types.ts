@@ -40,6 +40,7 @@ export interface Issue {
   status: IssueStatus;
   estimated_fix_at: string | null;
   created_by: string;
+  created_name?: string;
   created_at: string;
   updated_at: string;
 }
