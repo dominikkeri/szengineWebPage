@@ -159,32 +159,31 @@ function EngineHoursCard({snap,user,busy,mutate}:{snap:Snapshot;user:Profile;bus
 function DatabaseAdmin({snap,busy,mutate}:{snap:Snapshot;busy:boolean;mutate:(fn:()=>Promise<unknown>)=>Promise<boolean>}) {
   const [backup,setBackup]=useState<ArchiveExport|null>(null);
   const [confirmed,setConfirmed]=useState(false);
-  const [confirmation,setConfirmation]=useState('');
   const [result,setResult]=useState('');
   const active=snap.workflowRuns.some(isOpen)||snap.state.status==='running';
   const exportHistory=async()=>{
-    setBackup(null);setConfirmed(false);setConfirmation('');setResult('');
+    setBackup(null);setConfirmed(false);setResult('');
     await mutate(async()=>{const b=await backend.exportHistory();downloadHistoryArchive(b);setBackup(b);});
   };
   const purge=async()=>{
-    if(!backup||!confirmed||confirmation!=='TÖRLÉS'||active)return;
+    if(busy||!backup||!confirmed||active||!archiveRecordCount(backup.data))return;
+    if(!window.confirm('Biztosan végleg törlöd a mentésben szereplő összes hibajegyet és járatási előzményt? A művelet nem vonható vissza.'))return;
     const ok=await mutate(()=>backend.purgeHistory(backup.fingerprint));
     // A failed request may be stale or may have reached the server; require a fresh backup.
-    setBackup(null);setConfirmed(false);setConfirmation('');
+    setBackup(null);setConfirmed(false);
     if(ok)setResult('A mentéshez tartozó történeti adatok végleg törölve.');
   };
   return <Card className="database-admin-card">
     <SectionTitle icon={<Database size={20}/>} title="Adatbázis-karbantartás"/>
-    <p className="muted">Exportáld a teljes hibajegy- és járatási előzményt JSON-fájlba, majd külön megerősítéssel töröld a mentett adatokat a Supabase adatbázisból.</p>
+    <p className="muted">Exportáld a teljes hibajegy- és járatási előzményt Excel (.xlsx) fájlba, majd külön megerősítéssel töröld a mentett adatokat a Supabase adatbázisból.</p>
     <div className="database-admin-counts"><div><small>Hibajegyek (töröltekkel)</small><strong>{snap.issues.length}</strong></div><div><small>Járatások</small><strong>{snap.workflowRuns.length}</strong></div><div><small>Hibaesemények és kommentek</small><strong>{snap.issueActivity.length}</strong></div></div>
     <p className="database-admin-note">A törlés a nyitott hibajegyeket is érinti. A felhasználók, sablonok, motorok és aktuális üzemóra-számlálók megmaradnak.</p>
-    <button className="button secondary" type="button" disabled={busy} onClick={()=>void exportHistory()}><Download size={18}/> 1. Teljes előzmény letöltése</button>
+    <button className="button secondary" type="button" disabled={busy} onClick={()=>void exportHistory()}><Download size={18}/> 1. Excel-mentés letöltése</button>
     {backup&&<div className="database-admin-confirm">
       <strong>Mentés elkészítve · {archiveRecordCount(backup.data)} törölhető rekord</strong>
-      <p className="muted">Ellenőrizd, hogy a JSON-fájl ténylegesen letöltődött és megnyitható. Ha azóta bármi módosult, a szerver elutasítja a törlést.</p>
+      <p className="muted">Ellenőrizd, hogy az Excel-fájl ténylegesen letöltődött és megnyitható. Ha azóta bármi módosult, a szerver elutasítja a törlést.</p>
       <label className="database-confirm-check"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> Ellenőriztem és megőriztem a mentést.</label>
-      <div className="form-field"><label htmlFor="purge-confirmation">A végleges törléshez írd be: TÖRLÉS</label><input id="purge-confirmation" autoComplete="off" value={confirmation} onChange={e=>setConfirmation(e.target.value)}/></div>
-      <button type="button" className="button issue-delete-button" disabled={busy||active||!confirmed||confirmation!=='TÖRLÉS'||!archiveRecordCount(backup.data)} onClick={()=>void purge()}><Trash2 size={18}/> 2. Előzmények végleges törlése</button>
+      <button type="button" className="button issue-delete-button" disabled={busy||active||!confirmed||!archiveRecordCount(backup.data)} onClick={()=>void purge()}><Trash2 size={18}/> 2. Előzmények végleges törlése</button>
     </div>}
     {active&&<p className="muted">Aktív járatás esetén csak mentés készíthető, törlés nem.</p>}
     {result&&<p role="status">{result}</p>}

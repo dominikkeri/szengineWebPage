@@ -2,7 +2,7 @@
 
 **V5 update: [V5_FRISSITES.md](V5_FRISSITES.md).** Apply `003_skip_and_fault_issue.sql` after migrations 001 and 002. V4 history is retained.
 
-**Admin adatbázis-karbantartás:** 011_admin_history_cleanup.sql (010 után). Admin letöltheti a teljes történeti JSON-mentést, majd külön megerősítéssel törölheti a mentett rekordokat. A szerver az export ujjlenyomatát ellenőrzi és aktív járatás esetén tiltja a törlést. A nyitott hibák is törlődnek; felhasználók, sablonok, aktuális számlálók és fékpadállapot megmaradnak. A motorok törlése végleges, a járatási és üzemóra-előzmények a takarításig megmaradnak. A DELETE a helyet újrafelhasználhatóvá teszi; a fizikai adatbázisméret nem feltétlenül csökken azonnal.
+**Admin adatbázis-karbantartás:** 011_admin_history_cleanup.sql (010 után). Admin letöltheti a teljes történeti Excel (.xlsx) mentést külön munkalapokon, majd a letöltés ellenőrzését jelölő négyzettel és egy megerősítő párbeszédablakkal törölheti a mentett rekordokat. A szerver az export ujjlenyomatát ellenőrzi és aktív járatás esetén tiltja a törlést. A nyitott hibák is törlődnek; felhasználók, sablonok, aktuális számlálók és fékpadállapot megmaradnak. A motorok törlése végleges, a járatási és üzemóra-előzmények a takarításig megmaradnak. A DELETE a helyet újrafelhasználhatóvá teszi; a fizikai adatbázisméret nem feltétlenül csökken azonnal.
 
 **Motor nyilvántartás:** a 010_engine_registry.sql migráció szükséges (009 után). A blokk OEM/GEN1, a motor külön, adminisztrátor által felvehető és archiválható egyed. A korábbi számlálók Korábbi OEM motor és Korábbi GEN1 motor néven megmaradnak; az admin az új egyedi motorokhoz külön kezdő értéket állíthat be. Az archiválás nem törli a járatási előzményeket.
 

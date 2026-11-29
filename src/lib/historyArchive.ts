@@ -1,3 +1,5 @@
+import { makeHistoryWorkbook } from './historyWorkbook';
+
 export type HistoryArchive = {
   format_version: number;
   issues: unknown[];
@@ -15,11 +17,11 @@ export type HistoryArchive = {
 export type ArchiveExport = { fingerprint: string; exported_at: string; data: HistoryArchive };
 export const archiveRecordCount = (a:HistoryArchive) => a.issues.length+a.issue_activity.length+a.workflow_runs.length+a.engine_hour_events.length+a.bench_runs.length+a.checklist_runs.length+a.checklist_run_items.length+a.status_events.length;
 export function downloadHistoryArchive(backup:ArchiveExport) {
-  const blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json;charset=utf-8'});
+  const blob=new Blob([makeHistoryWorkbook(backup)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
   const url=URL.createObjectURL(blob);
   const a=document.createElement('a');
   a.href=url;
-  a.download='SZEngine-archivum-'+backup.exported_at.replace(/[:.]/g,'-')+'.json';
+  a.download='SZEngine-archivum-'+backup.exported_at.replace(/[:.]/g,'-')+'.xlsx';
   document.body.appendChild(a);
   a.click();
   a.remove();
