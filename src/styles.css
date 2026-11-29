@@ -958,3 +958,28 @@ body {
 .wf-engine-hours-meta{display:flex;flex-wrap:wrap;gap:10px 20px;font-size:13px;color:var(--sz-muted);}
 .wf-hours-error{color:#b30b12;font-size:13px;}
 @media(max-width:620px){.engine-hours-form input,.wf-engine-final input{font-size:16px;}.engine-hours-edit{width:100%;}}
+
+/* Individual engines: stacked dashboard and registry layout */
+.engine-hours-card{display:flex;flex-direction:column;align-items:stretch;gap:12px;}
+.engine-hours-card .engine-hours-select{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin:0;}
+.engine-hours-select label{white-space:normal;word-break:normal;font-size:12px;font-weight:650;}
+.engine-hours-card .engine-hours-select select{width:100%;margin:0;}
+.engine-hours-reading{background:#f7f8fa;border:1px solid var(--sz-border);border-radius:10px;padding:14px;min-width:0;}
+.engine-hours-caption{font-size:10px;letter-spacing:.8px;font-weight:750;color:var(--sz-muted);}
+.engine-hours-reading .stat-value{margin:6px 0 4px;font-size:clamp(26px,3vw,38px);overflow-wrap:anywhere;line-height:1.15;}
+.engine-hours-card small{display:block;white-space:normal;line-height:1.4;}
+.engine-hours-card .engine-hours-edit{width:100%;margin:0;justify-content:center;min-height:44px;}
+.engine-hours-card .engine-hours-form{margin:0;}
+.engine-admin-card{padding:22px;margin:18px 0;}
+.engine-admin-add{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:12px;margin:16px 0;}
+.engine-archived-toggle{display:flex;align-items:center;gap:8px;font-size:13px;margin:10px 0;}
+.engine-archived-toggle input{width:18px;height:18px;accent-color:#b30b12;}
+.engine-admin-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 0;border-top:1px solid var(--sz-border);}
+.engine-admin-row>div{flex:1;min-width:0;overflow-wrap:anywhere;}
+.engine-admin-row small{display:block;margin-top:4px;color:var(--sz-muted);font-size:12px;}
+.engine-admin-row button{flex-shrink:0;}
+.wf-engine-picker{border:1px solid var(--sz-border);border-radius:9px;padding:16px;background:#f8f9fb;min-width:0;}
+.wf-engine-picker h3{margin:0 0 12px;}
+.wf-engine-picker-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
+.wf-engine-picker p{margin:12px 0 0;font-size:12px;}
+@media(max-width:620px){.engine-hours-card{grid-column:1/-1;}.engine-admin-card{padding:15px;}.engine-admin-add,.wf-engine-picker-grid{grid-template-columns:minmax(0,1fr);}.engine-admin-add .button{width:100%;}.engine-hours-reading .stat-value{font-size:34px;}}
