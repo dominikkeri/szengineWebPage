@@ -5,6 +5,7 @@ import type { BenchState, BenchStatus, ChecklistKind, Department, Issue, IssueAc
 import { isDepartment } from './types';
 import { makeProgressEvents } from './issueProgress';
 import type { ArchiveExport, HistoryArchive } from './historyArchive';
+import type { DatabaseUsage } from './databaseUsage';
 
 const now = () => new Date().toISOString();
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3600000).toISOString();
@@ -184,6 +185,15 @@ export const backend = {
     if (demoMode) { if(!demoUser) return err('Nincs belépés.'); workflow.submitChecklist(demoUser,profiles,demo.state.status,runId,stage,draft,finalHours); emit(); return; }
     const {error}=await supabase!.rpc('workflow_submit_checklist',{p_run_id:runId,p_stage:stage,p_expected_items:draft.expectedItems,p_expected_setup:draft.expectedSetup,p_resolutions:draft.resolutions,p_final_hours:finalHours});
     if(error) err(error.message);
+  },
+  async databaseUsage():Promise<DatabaseUsage|null> {
+    if(demoMode){
+      if(!demoUser?.is_active||demoUser.role!=='admin')return err('Nincs admin jogosultság.');
+      return null;
+    }
+    const {data,error}=await supabase!.rpc('get_testbench_database_usage');
+    if(error)err(error.message);
+    return data as DatabaseUsage;
   },
   async exportHistory():Promise<ArchiveExport> {
     if(demoMode){

@@ -11,6 +11,7 @@ import { Workflow, RunHistory, ChecklistAdmin } from './Workflow';
 import { isOpen, stageName, recordedEngineHours, validEngineHours, engineKey, type EngineMotor, type Run } from './lib/workflowTypes';
 import { backend } from './lib/backend';
 import { archiveRecordCount, downloadHistoryArchive, type ArchiveExport } from './lib/historyArchive';
+import { FREE_DATABASE_LIMIT_BYTES, formatMB, usagePercent, usageLevel, type DatabaseUsage } from './lib/databaseUsage';
 import { visibleIssues, openIssues as listOpenIssues, relevantIssues } from './lib/issueVisibility';
 import { toLocalDateTimeInput } from './lib/issueDateTime';
 import { progressStages, progressIndex, MAX_ISSUE_COMMENT } from './lib/issueProgress';
@@ -156,10 +157,38 @@ function EngineHoursCard({snap,user,busy,mutate}:{snap:Snapshot;user:Profile;bus
   </Card>;
 }
 
+function DatabaseUsagePanel({revision}:{revision:number}) {
+  const [usage,setUsage]=useState<DatabaseUsage|null>(null);
+  const [loading,setLoading]=useState(true);
+  const [failure,setFailure]=useState('');
+  const [manual,setManual]=useState(0);
+  useEffect(()=>{
+    let cancelled=false;
+    setLoading(true);setFailure('');
+    void backend.databaseUsage().then(data=>{if(!cancelled)setUsage(data);}).catch(e=>{if(!cancelled){setUsage(null);setFailure(e instanceof Error?e.message:String(e));}}).finally(()=>{if(!cancelled)setLoading(false);});
+    return ()=>{cancelled=true;};
+  },[revision,manual]);
+  const percent=usage?usagePercent(usage.database_bytes):0;
+  const level=usageLevel(percent);
+  return <section className="db-usage-panel" aria-label="Adatbázis kihasználtsága">
+    <div className="db-usage-heading"><h3>Adatbázis kihasználtsága</h3><button type="button" className="button secondary" disabled={loading} onClick={()=>setManual(n=>n+1)}><RefreshCw size={16}/> Frissítés</button></div>
+    {usage&&<>
+      <div className="db-usage-numbers"><div><strong>{formatMB(usage.database_bytes)}</strong><small>Aktuális adatbázisméret / {formatMB(FREE_DATABASE_LIMIT_BYTES)}</small></div><strong className={'db-usage-percent '+level}>{percent.toLocaleString('hu-HU',{maximumFractionDigits:2})}%</strong></div>
+      <div className={'db-usage-track '+level} role="progressbar" aria-label="Free adatbáziskeret kihasználtsága" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100,percent)} aria-valuetext={percent.toFixed(2)+'%'}><div style={{width:Math.min(100,percent)+'%'}}/></div>
+      <div className="db-usage-caption"><span>{level==='critical'?'Kritikus kihasználtság':level==='warning'?'Magas kihasználtság':'Normál kihasználtság'}</span><span>Maradék a keretig: {formatMB(Math.max(0,FREE_DATABASE_LIMIT_BYTES-usage.database_bytes))}</span></div>
+      <div className="db-usage-tables"><h4>Főbb adattáblák (indexekkel)</h4>{usage.tables.map(t=><div key={t.name}><span>{({issues:'Hibajegyek',issue_activity:'Kommentek és események',workflow_runs:'Járatások és checklistek',engine_hour_events:'Üzemóra-előzmények',status_events:'Fékpad állapotnapló',engine_counters:'Motorok'} as Record<string,string>)[t.name]??t.name}</span><strong>{formatMB(t.bytes)}</strong></div>)}</div>
+      <small>Utolsó mérés: {dateString(usage.measured_at)}{loading?' · Frissítés folyamatban':''}</small>
+    </>}
+    {!usage&&<p className="muted" role="status">{loading?'Adatbázisméret lekérése…':failure?'A kihasználtság nem kérhető le: '+failure:'Demó módban nincs csatlakoztatott adatbázis.'}</p>}
+    <p className="muted db-usage-note">Az 500 MB-os Free csomaghoz viszonyított aktuális PostgreSQL-adatbázisméret. Nem tartalmazza a WAL-t, a teljes lemezhasználatot vagy más adatbázisokat. Törlés után a fizikai méret nem feltétlenül csökken azonnal.</p>
+  </section>;
+}
+
 function DatabaseAdmin({snap,busy,mutate}:{snap:Snapshot;busy:boolean;mutate:(fn:()=>Promise<unknown>)=>Promise<boolean>}) {
   const [backup,setBackup]=useState<ArchiveExport|null>(null);
   const [confirmed,setConfirmed]=useState(false);
   const [result,setResult]=useState('');
+  const [usageRevision,setUsageRevision]=useState(0);
   const active=snap.workflowRuns.some(isOpen)||snap.state.status==='running';
   const exportHistory=async()=>{
     setBackup(null);setConfirmed(false);setResult('');
@@ -171,10 +200,11 @@ function DatabaseAdmin({snap,busy,mutate}:{snap:Snapshot;busy:boolean;mutate:(fn
     const ok=await mutate(()=>backend.purgeHistory(backup.fingerprint));
     // A failed request may be stale or may have reached the server; require a fresh backup.
     setBackup(null);setConfirmed(false);
-    if(ok)setResult('A mentéshez tartozó történeti adatok végleg törölve.');
+    if(ok){setResult('A mentéshez tartozó történeti adatok végleg törölve.');setUsageRevision(n=>n+1);}
   };
   return <Card className="database-admin-card">
     <SectionTitle icon={<Database size={20}/>} title="Adatbázis-karbantartás"/>
+    <DatabaseUsagePanel revision={usageRevision}/>
     <p className="muted">Exportáld a teljes hibajegy- és járatási előzményt Excel (.xlsx) fájlba, majd külön megerősítéssel töröld a mentett adatokat a Supabase adatbázisból.</p>
     <div className="database-admin-counts"><div><small>Hibajegyek (töröltekkel)</small><strong>{snap.issues.length}</strong></div><div><small>Járatások</small><strong>{snap.workflowRuns.length}</strong></div><div><small>Hibaesemények és kommentek</small><strong>{snap.issueActivity.length}</strong></div></div>
     <p className="database-admin-note">A törlés a nyitott hibajegyeket is érinti. A felhasználók, sablonok, motorok és aktuális üzemóra-számlálók megmaradnak.</p>
