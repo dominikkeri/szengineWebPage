@@ -1,0 +1,25 @@
+// Run after npm ci: node tests/issue-progress.cjs
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const ts=require('typescript');
+const mod={exports:{}};
+new Function('exports','module',ts.transpileModule(fs.readFileSync(path.join(__dirname,'../src/lib/issueProgress.ts'),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText)(mod.exports,mod);
+const {makeProgressEvents,progressIndex}=mod.exports;
+const actor={id:'a',username:'alice',role:'operator',is_active:true};
+const issue={id:'i',status:'active'};
+let seq=0; const stamp='2026-11-29T20:00:00Z'; const next=()=>++seq;
+const call=(i=issue,a=actor,expected='active',target='in_progress',comment='')=>makeProgressEvents(i,a,expected,target,comment,stamp,next);
+assert.equal(progressIndex('done'),2);
+const both=call(issue,actor,'active','in_progress','  Checked wiring  ');
+assert.deepEqual(both.map(e=>e.kind),['status_changed','comment']);
+assert.equal(both[0].actor_name,'alice');
+assert.equal(both[1].body,'Checked wiring');
+assert.equal(call(issue,actor,'active','active','Note')[0].kind,'comment');
+assert.throws(()=>call(issue,actor,'active','active',' '));
+assert.throws(()=>call(issue,{...actor,role:'viewer'}));
+assert.throws(()=>call({...issue,deleted_at:stamp}));
+assert.throws(()=>call(issue,actor,'done'));
+assert.throws(()=>call(issue,actor,'active','done','x'.repeat(2001)));
+assert.equal(call({...issue,status:'done'},actor,'done','active')[0].to_status,'active');
+console.log('11 issue progress checks passed');

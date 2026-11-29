@@ -40,8 +40,20 @@ export interface Issue {
   status: IssueStatus;
   estimated_fix_at: string | null;
   created_by: string;
+  created_name?: string;
   created_at: string;
   updated_at: string;
+}
+export interface IssueActivity {
+  id: number;
+  issue_id: string;
+  kind: 'created' | 'baseline' | 'status_changed' | 'comment';
+  from_status: IssueStatus | null;
+  to_status: IssueStatus | null;
+  body: string;
+  actor_id: string | null;
+  actor_name: string | null;
+  created_at: string;
 }
 export interface ChecklistItem {
   id: string;
@@ -77,6 +89,7 @@ export interface StatusEvent {
 export interface Snapshot {
   state: BenchState;
   issues: Issue[];
+  issueActivity: IssueActivity[];
   currentDepartment?: Department | null;
   events: StatusEvent[];
   members: Profile[];

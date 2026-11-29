@@ -852,3 +852,79 @@ body {
 .issue-deleted-filter label { display:flex; align-items:center; gap:9px; font-size:13px; }
 .issue-deleted-filter input { width:20px; height:20px; accent-color:#b30b12; }
 @media (max-width:800px) { .issue-delete-actions .button { width:100%; min-height:48px; } }
+
+/* Readable, responsive issue detail cards */
+.issue-detail-card { border:1px solid var(--sz-border); border-radius:12px; margin:0 0 14px; background:#fff; overflow:hidden; }
+.issue-detail-card.expanded { border-color:#d6dbe2; box-shadow:0 4px 16px #17203308; }
+.issue-detail-card .issue-row-top { display:flex; gap:16px; padding:19px 20px; align-items:center; }
+.issue-detail-card .issue-row-top:focus-visible { outline:2px solid var(--sz-red); outline-offset:-3px; border-radius:10px; }
+.issue-detail-card .issue-summary { flex:1; min-width:0; }
+.issue-detail-card .issue-summary strong { font-size:17px; line-height:1.45; white-space:normal; overflow-wrap:anywhere; margin-bottom:5px; }
+.issue-detail-card .issue-summary>span { font-size:12px; line-height:1.55; }
+.issue-row-tags { display:flex; flex-wrap:wrap; gap:7px; align-items:center; flex-shrink:0; }
+.issue-row-tags .chip { font-size:12px; }
+.issue-detail-card .issue-row-top>svg:last-child { flex-shrink:0; margin:0; }
+.issue-detail-card .issue-detail { padding:24px; background:#f7f8fa; border-top:1px solid var(--sz-border); }
+.issue-detail-intro { margin-bottom:20px; }
+.issue-detail-kicker { display:block; font-size:11px; letter-spacing:1.2px; font-weight:750; color:var(--sz-red); }
+.issue-detail-intro h2 { font-size:clamp(22px,2.1vw,30px); line-height:1.25; margin:8px 0 0; color:var(--sz-ink); overflow-wrap:anywhere; }
+.issue-detail-layout { display:grid; grid-template-columns:minmax(0,1.08fr) minmax(0,1fr); align-items:stretch; gap:16px; }
+.issue-description-panel,.issue-detail-info,.issue-detail-editor { border:1px solid var(--sz-border); background:#fff; border-radius:10px; padding:20px; min-width:0; }
+.issue-detail h3 { display:flex; align-items:center; gap:9px; font-size:16px; font-weight:750; color:var(--sz-ink); margin:0 0 16px; }
+.issue-detail h3 svg { color:var(--sz-red); flex-shrink:0; }
+.issue-detail .issue-description-text { color:var(--sz-ink); font-size:15px; line-height:1.75; white-space:pre-wrap; overflow-wrap:anywhere; padding:0; margin:0; min-height:110px; }
+.issue-detail-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:15px 20px; margin:0; }
+.issue-detail-field { min-width:0; border-top:1px solid #eef0f3; padding-top:11px; }
+.issue-detail-field dt { font-size:11px; color:var(--sz-muted); font-weight:700; margin-bottom:6px; }
+.issue-detail-field dd { margin:0; font-size:14px; line-height:1.5; font-weight:650; color:var(--sz-ink); overflow-wrap:anywhere; }
+.issue-detail-field dd small { display:block; font-size:11px; margin-top:4px; }
+.issue-detail .issue-overdue { color:#b30b12; font-weight:750; }
+.issue-detail-notice { display:flex; gap:9px; align-items:center; background:#fff4e5; border:1px solid #e8c994; color:#795219; padding:12px; border-radius:8px; margin-bottom:15px; font-size:13px; }
+.issue-detail-editor { margin-top:16px; }
+.issue-detail-editor .issue-controls { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.6fr); align-items:end; gap:16px; border:0!important; padding:0; }
+.issue-detail-editor .issue-controls .form-field { max-width:none; min-width:0; }
+.issue-detail-editor .issue-controls label { font-size:13px; }
+.issue-detail-editor .inline-date { display:flex; gap:8px; }
+.issue-detail-editor .inline-date input { flex:1; min-width:0; width:100%; }
+@media (max-width:1000px) { .issue-detail-layout { grid-template-columns:minmax(0,1fr); } .issue-detail-editor .issue-controls { grid-template-columns:repeat(2,minmax(0,1fr)); } .issue-deadline-editor { grid-column:1/-1; } }
+@media (max-width:620px) {
+  .issue-detail-card .issue-row-top { display:grid; grid-template-columns:4px minmax(0,1fr) 20px; gap:10px; padding:15px 12px; }
+  .issue-detail-card .issue-summary { grid-column:2; grid-row:1; }
+  .issue-detail-card .issue-summary strong { font-size:16px; }
+  .issue-detail-card .issue-row-tags { grid-column:2; grid-row:2; min-width:0; flex-shrink:1; }
+  .issue-detail-card .issue-row-top>svg:last-child { grid-column:3; grid-row:1/3; }
+  .issue-detail-card .issue-priority-rail { grid-column:1; grid-row:1/3; }
+  .issue-detail-card .issue-detail { padding:14px; }
+  .issue-description-panel,.issue-detail-info,.issue-detail-editor { padding:15px; }
+  .issue-detail-grid { gap:13px; }
+  .issue-detail-field dd { font-size:13px; }
+  .issue-detail-editor .issue-controls { grid-template-columns:minmax(0,1fr); }
+  .issue-detail-editor .inline-date { display:grid; grid-template-columns:minmax(0,1fr); }
+}
+@media (max-width:360px) { .issue-detail-grid { grid-template-columns:minmax(0,1fr); } }
+
+/* Issue progress, comments and immutable activity timeline */
+.issue-progress-panel { margin-top:16px; padding:20px; background:#fff; border:1px solid var(--sz-border); border-radius:10px; min-width:0; }
+.issue-progress-steps { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); padding:12px 0 20px; margin:0; list-style:none; }
+.issue-progress-steps li { position:relative; display:flex; flex-direction:column; align-items:center; gap:9px; color:var(--sz-muted); text-align:center; font-size:13px; }
+.issue-progress-steps li:not(:first-child)::before { content:''; position:absolute; top:19px; right:50%; width:100%; height:3px; background:#e1e5ea; }
+.issue-progress-steps li.step-complete::before,.issue-progress-steps li.step-current::before { background:#b30b12; }
+.issue-step-circle { z-index:1; position:relative; width:40px; height:40px; display:grid; place-items:center; border-radius:50%; background:#eef0f3; color:#626c79; font-weight:750; border:2px solid #e1e5ea; }
+.step-complete .issue-step-circle { background:#b30b12; border-color:#b30b12; color:#fff; }
+.step-current .issue-step-circle { background:#fff; border-color:#b30b12; color:#b30b12; }
+.step-current strong { color:#b30b12; }
+.issue-progress-form { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr); gap:12px 16px; align-items:start; border-top:1px solid var(--sz-border); padding-top:16px; }
+.issue-progress-form .button { grid-column:1/-1; justify-self:end; }
+.issue-progress-form textarea { resize:vertical; min-height:90px; }
+.issue-comment-count { text-align:right; color:var(--sz-muted); font-size:11px; }
+.issue-progress-panel h4 { margin:20px 0 14px; font-size:15px; color:var(--sz-ink); }
+.issue-activity-list { list-style:none; margin:0; padding:0; }
+.issue-activity-list li { display:flex; align-items:flex-start; gap:12px; position:relative; padding:0 0 16px; min-width:0; }
+.issue-activity-list li:not(:last-child)::before { content:''; position:absolute; left:16px; top:32px; bottom:0; width:2px; background:#e5e8ed; }
+.issue-activity-marker { flex:none; width:34px; height:34px; display:grid; place-items:center; border-radius:50%; background:#fcebed; color:#b30b12; z-index:1; }
+.issue-activity-content { flex:1; min-width:0; border:1px solid #e9ebef; border-radius:8px; padding:12px 14px; }
+.issue-activity-meta { display:flex; gap:8px 14px; justify-content:space-between; flex-wrap:wrap; font-size:13px; color:var(--sz-ink); }
+.issue-activity-meta time { font-size:12px; color:var(--sz-muted); }
+.issue-detail .issue-activity-content p { margin:8px 0 0; padding:0; font-size:14px; color:var(--sz-ink); line-height:1.55; }
+.issue-comment-body { white-space:pre-wrap; overflow-wrap:anywhere; }
+@media (max-width:620px) { .issue-progress-panel { padding:14px; } .issue-progress-form { grid-template-columns:minmax(0,1fr); } .issue-progress-form .button { width:100%; min-height:48px; } .issue-progress-steps li { font-size:12px; } .issue-activity-content { padding:10px; } }
