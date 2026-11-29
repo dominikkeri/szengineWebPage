@@ -5,14 +5,15 @@ import {
   ChevronDown, ChevronRight, CircleDot, ClipboardCheck, Clock3, Eye, EyeOff,
   FileWarning, History, LayoutDashboard, ListChecks, LockKeyhole, LogOut,
   Plus, Power, Radio, RefreshCw, Search, ShieldCheck, SlidersHorizontal, UserRound,
-  UsersRound, Wrench, X, Trash2,
+  UsersRound, Wrench, X, Trash2, MessageSquare,
 } from 'lucide-react';
 import { Workflow, RunHistory, ChecklistAdmin } from './Workflow';
 import { isOpen, stageName, type Run } from './lib/workflowTypes';
 import { backend } from './lib/backend';
 import { visibleIssues, openIssues as listOpenIssues, relevantIssues } from './lib/issueVisibility';
 import { toLocalDateTimeInput } from './lib/issueDateTime';
-import type { BenchStatus, Department, Issue, IssueStatus, Priority, Profile, Role, Snapshot } from './lib/types';
+import { progressStages, progressIndex, MAX_ISSUE_COMMENT } from './lib/issueProgress';
+import type { BenchStatus, Department, Issue, IssueActivity, IssueStatus, Priority, Profile, Role, Snapshot } from './lib/types';
 import { departments, departmentLabel, departmentName, isDepartment, issueName, priorityName, roleName, statusName } from './lib/types';
 
 type Tab = 'dashboard' | 'issues' | 'checklists' | 'runs' | 'members';
@@ -190,7 +191,7 @@ function Issues({ snap, user, mutate, busy, initialNew = false, faultRun, onRetu
     {faultRun&&<div className="wf-notice"><AlertTriangle size={18}/><span>Járatás #{faultRun.number} – a hibajegy ehhez a járatáshoz lesz kapcsolva. Mentés után visszatérsz a járatáshoz.</span><button className="button secondary" onClick={onReturn}>Vissza a checklisthez</button></div>}
     {newOpen && <Card className="form-panel"><SectionTitle icon={<Plus size={19}/>} title="Új hibajegy létrehozása" action={<button className="icon-btn" onClick={() => setNewOpen(false)}><X size={19}/></button>}/><form onSubmit={submit} className="issue-form"><div className="form-field wide"><label>Hiba megnevezése</label><input required minLength={3} maxLength={150} value={title} onChange={e => setTitle(e.target.value)} placeholder="Pl. nyomásszenzor hibás jel"/></div><div className="form-field wide"><label>Leírás</label><textarea rows={3} maxLength={4000} value={description} onChange={e => setDescription(e.target.value)} placeholder="Mi történt, milyen körülmények között?"/></div><div className="form-field"><label>Prioritás</label><select value={priority} onChange={e => setPriority(e.target.value as Priority)}><option value="low">Alacsony</option><option value="medium">Közepes</option><option value="high">Magas</option></select></div><div className="form-field"><label htmlFor="issue-department">Felelős részleg *</label><select id="issue-department" required value={department} onChange={e => setDepartment(e.target.value as Department | '')}><option value="">Válassz részleget...</option><DepartmentOptions/></select></div><div className="form-field"><label>Tervezett megoldási idő (opcionális)</label><input type="datetime-local" value={estimate} onChange={e => setEstimate(e.target.value)}/></div><button className="button primary" disabled={busy || !isDepartment(department)} type="submit"><Check size={17}/> Hiba rögzítése</button></form></Card>}
     <Card className="list-panel"><div className="filter-bar"><div className="search-box"><Search size={18}/><input placeholder="Keresés a hibák között..." value={search} onChange={e => setSearch(e.target.value)}/></div><div className="filter-select"><SlidersHorizontal size={17}/><select value={filter} onChange={e => setFilter(e.target.value as typeof filter)}><option value="all">Minden állapot</option>{issueStatuses.map(s => <option key={s} value={s}>{issueName[s]}</option>)}</select><ChevronDown size={14}/></div><div className="filter-select"><select aria-label="Szűrés felelős részleg szerint" value={departmentFilter} onChange={e => setDepartmentFilter(e.target.value as typeof departmentFilter)}><option value="all">Minden részleg</option><DepartmentOptions/><option value="unassigned">Nincs hozzárendelve</option></select><ChevronDown size={14}/></div></div>{user.role === 'admin' && <div className="issue-deleted-filter"><label><input type="checkbox" checked={showDeleted} onChange={e => setShowDeleted(e.target.checked)}/> Törölt hibajegyek megjelenítése</label></div>}
-      <div className="issues-list">{filtered.length ? filtered.map(issue => <IssueRow key={issue.id} issue={issue} creatorName={issue.created_name ?? snap.members.find(p => p.id === issue.created_by)?.username ?? snap.directory.find(p => p.id === issue.created_by)?.username ?? (issue.created_by === user.id ? user.username : undefined)} deletedByName={snap.members.find(p => p.id === issue.deleted_by)?.username ?? snap.directory.find(p => p.id === issue.deleted_by)?.username} runNumber={snap.workflowRuns.find(r => r.id === issue.workflow_run_id)?.number} canEdit={canEdit && !issue.deleted_at} canDelete={user.role === 'admin' && !issue.deleted_at} busy={busy} mutate={mutate}/>) : <div className="empty padded">A szűrésnek megfelelő hibajegy nem található.</div>}</div>
+      <div className="issues-list">{filtered.length ? filtered.map(issue => <IssueRow key={issue.id} issue={issue} activity={snap.issueActivity.filter(e => e.issue_id === issue.id)} creatorName={issue.created_name ?? snap.members.find(p => p.id === issue.created_by)?.username ?? snap.directory.find(p => p.id === issue.created_by)?.username ?? (issue.created_by === user.id ? user.username : undefined)} deletedByName={snap.members.find(p => p.id === issue.deleted_by)?.username ?? snap.directory.find(p => p.id === issue.deleted_by)?.username} runNumber={snap.workflowRuns.find(r => r.id === issue.workflow_run_id)?.number} canEdit={canEdit && !issue.deleted_at} canDelete={user.role === 'admin' && !issue.deleted_at} busy={busy} mutate={mutate}/>) : <div className="empty padded">A szűrésnek megfelelő hibajegy nem található.</div>}</div>
       <div className="list-foot">{filtered.length} hibajegy megjelenítve · {listOpenIssues(snap.issues).length} nyitott</div>
     </Card>
   </>;
@@ -199,8 +200,50 @@ function IssueDetailField({ label, children }: { label: string; children: ReactN
   return <div className="issue-detail-field"><dt>{label}</dt><dd>{children}</dd></div>;
 }
 
-function IssueRow({ issue, creatorName, deletedByName, runNumber, canEdit, canDelete, busy, mutate }: {
-  issue: Issue; creatorName?: string; deletedByName?: string; runNumber?: number;
+function IssueProgress({ issue, activity, canEdit, busy, mutate }: {
+  issue: Issue; activity: IssueActivity[]; canEdit: boolean; busy: boolean;
+  mutate: (fn: () => Promise<unknown>) => Promise<boolean>;
+}) {
+  const [next, setNext] = useState<IssueStatus>(issue.status);
+  const [comment, setComment] = useState('');
+  useEffect(() => setNext(issue.status), [issue.status]);
+  const step = progressIndex(issue.status);
+  const changed = next !== issue.status;
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (busy || (!changed && !comment.trim())) return;
+    const ok = await mutate(() => backend.updateIssueProgress(issue.id, issue.status, next, comment));
+    if (ok) setComment('');
+  };
+  return <section className="issue-progress-panel">
+    <h3><Activity size={18}/> Előrehaladás és kommentek</h3>
+    <ol className="issue-progress-steps" aria-label="Hibajegy előrehaladása">
+      {progressStages.map((s, i) => <li key={s} className={i < step ? 'step-complete' : i === step ? 'step-current' : 'step-future'} aria-current={i === step ? 'step' : undefined}><span className="issue-step-circle">{i < step || s === 'done' && i === step ? <Check size={18}/> : i + 1}</span><strong>{issueName[s]}</strong></li>)}
+    </ol>
+    {canEdit && <form className="issue-progress-form" onSubmit={submit}>
+      <div className="form-field"><label htmlFor={`progress-${issue.id}`}>Állapot</label><select id={`progress-${issue.id}`} value={next} disabled={busy} onChange={e => setNext(e.target.value as IssueStatus)}>{progressStages.map(s => <option key={s} value={s}>{issueName[s]}</option>)}</select></div>
+      <div className="form-field"><label htmlFor={`comment-${issue.id}`}>Komment {changed ? '(opcionális)' : ''}</label><textarea id={`comment-${issue.id}`} rows={3} maxLength={MAX_ISSUE_COMMENT} value={comment} disabled={busy} onChange={e => setComment(e.target.value)} placeholder="Mi történt, mit ellenőriztél, mi a következő lépés?"/><small className="issue-comment-count">{comment.length}/{MAX_ISSUE_COMMENT}</small></div>
+      <button className="button primary" type="submit" disabled={busy || (!changed && !comment.trim())}><MessageSquare size={17}/>{changed ? 'Állapot mentése' : 'Komment küldése'}</button>
+    </form>}
+    <h4>Eseménynapló</h4>
+    <ol className="issue-activity-list">
+      {[...activity].sort((a,b) => a.created_at.localeCompare(b.created_at) || a.id-b.id).map(ev => <li key={ev.id}>
+        <div className="issue-activity-marker">{ev.kind === 'comment' ? <MessageSquare size={17}/> : ev.kind === 'created' ? <Plus size={17}/> : <Activity size={17}/>}</div>
+        <div className="issue-activity-content">
+          <div className="issue-activity-meta"><strong>{ev.actor_name ?? 'Rendszer'}</strong><time dateTime={ev.created_at}>{dateString(ev.created_at)}</time></div>
+          {ev.kind === 'created' && <p>Hibajegy létrehozva.</p>}
+          {ev.kind === 'baseline' && <p>Állapot az előzménykövetés bevezetésekor: <strong>{ev.to_status && issueName[ev.to_status]}</strong>. Korábbi állapotváltások nem ismertek.</p>}
+          {ev.kind === 'status_changed' && <p>Állapotváltozás: <strong>{ev.from_status && issueName[ev.from_status]} → {ev.to_status && issueName[ev.to_status]}</strong></p>}
+          {ev.kind === 'comment' && <p className="issue-comment-body">{ev.body}</p>}
+        </div>
+      </li>)}
+      {!activity.length && <li className="muted">Még nincs rögzített esemény.</li>}
+    </ol>
+  </section>;
+}
+
+function IssueRow({ issue, activity, creatorName, deletedByName, runNumber, canEdit, canDelete, busy, mutate }: {
+  issue: Issue; activity: IssueActivity[]; creatorName?: string; deletedByName?: string; runNumber?: number;
   canEdit: boolean; canDelete: boolean; busy: boolean;
   mutate: (fn: () => Promise<unknown>) => Promise<boolean>;
 }) {
@@ -253,11 +296,11 @@ function IssueRow({ issue, creatorName, deletedByName, runNumber, canEdit, canDe
             </dl>
           </section>
         </div>
+        <IssueProgress issue={issue} activity={activity} canEdit={canEdit} busy={busy} mutate={mutate}/>
         {canEdit && <section className="issue-detail-editor">
           <h3><SlidersHorizontal size={18}/> Hibajegy kezelése</h3>
           <div className="issue-controls">
             <div className="form-field"><label htmlFor={`dept-${issue.id}`}>Felelős részleg</label><select id={`dept-${issue.id}`} value={issue.responsible_department ?? ''} disabled={busy} onChange={e => {const d = e.target.value; if (isDepartment(d)) void mutate(() => backend.updateIssue(issue.id, { responsible_department: d }));}}><option value="" disabled>Nincs hozzárendelve</option><DepartmentOptions/></select></div>
-            <div className="form-field"><label htmlFor={`status-${issue.id}`}>Állapot</label><select id={`status-${issue.id}`} value={issue.status} disabled={busy} onChange={e => mutate(() => backend.updateIssue(issue.id, { status: e.target.value as IssueStatus }))}>{issueStatuses.map(s => <option key={s} value={s}>{issueName[s]}</option>)}</select></div>
             <div className="form-field issue-deadline-editor"><label htmlFor={`date-${issue.id}`}>Tervezett megoldás</label><div className="inline-date"><input id={`date-${issue.id}`} type="datetime-local" value={date} disabled={busy} onChange={e => setDate(e.target.value)}/><button type="button" className="button secondary" disabled={busy || !dateChanged} onClick={() => mutate(() => backend.updateIssue(issue.id, { estimated_fix_at: date ? new Date(date).toISOString() : null }))}>Mentés</button></div></div>
           </div>
         </section>}

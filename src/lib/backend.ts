@@ -1,8 +1,9 @@
 import { DemoWorkflow, type RunAction, type ActionData } from './workflowDemo';
 import type { Run, WorkflowTemplate, DirectoryMember, TemplatePoint } from './workflowTypes';
 import { demoMode, supabase } from './supabase';
-import type { BenchState, BenchStatus, ChecklistKind, Department, Issue, Profile, Role, Snapshot, StatusEvent } from './types';
+import type { BenchState, BenchStatus, ChecklistKind, Department, Issue, IssueActivity, IssueStatus, Profile, Role, Snapshot, StatusEvent } from './types';
 import { isDepartment } from './types';
+import { makeProgressEvents } from './issueProgress';
 
 const now = () => new Date().toISOString();
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3600000).toISOString();
@@ -22,12 +23,22 @@ let demo: Snapshot = {
     { id: 'issue-2', responsible_department: null, title: 'Hűtőfolyadék-hőmérséklet csatorna', description: 'A jeladó csatlakozásának ellenőrzése.', priority: 'medium', status: 'active', estimated_fix_at: null, created_by: 'demo-admin', created_name: 'dominik', created_at: hoursAgo(7), updated_at: hoursAgo(7) },
     { id: 'issue-3', responsible_department: 'testbench', title: 'Fékpadi fordulatszám-jel ellenőrzése', description: 'Kábel rögzítve, jel ellenőrizve.', priority: 'low', status: 'done', estimated_fix_at: null, created_by: 'demo-operator', created_name: 'operator', created_at: hoursAgo(96), updated_at: hoursAgo(55) },
   ],
+  issueActivity: [],
   events: [
     { id: 'event-1', from_status: 'running', to_status: 'idle', note: 'Mérés befejezve.', changed_at: hoursAgo(3.47), changed_by: 'demo-operator' },
     { id: 'event-2', from_status: 'idle', to_status: 'running', note: 'Fordulatszám-lépcsős mérés.', changed_at: hoursAgo(4.1), changed_by: 'demo-operator' },
   ],
   members: profiles, workflowRuns: workflow.runs, workflowTemplates: workflow.templates, directory: [],
 };
+let activitySequence = 0;
+const nextActivityId = () => ++activitySequence;
+function demoCreated(issue: Issue): IssueActivity {
+  return { id: nextActivityId(), issue_id: issue.id, kind: 'created', from_status: null, to_status: 'active', body: '', actor_id: issue.created_by, actor_name: issue.created_name ?? null, created_at: issue.created_at };
+}
+for (const issue of demo.issues) {
+  demo.issueActivity.push(demoCreated(issue));
+  if (issue.status !== 'active') demo.issueActivity.push({ id: nextActivityId(), issue_id: issue.id, kind: 'baseline', from_status: null, to_status: issue.status, body: '', actor_id: null, actor_name: null, created_at: issue.updated_at });
+}
 const changeListeners = new Set<() => void>();
 const emit = () => changeListeners.forEach(fn => fn());
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -85,12 +96,14 @@ export const backend = {
     if(own.error) err(own.error.message);
     const issues:Issue[]=[];
     for(let offset=0;;offset+=100){ const page=await supabase!.from('issues').select('*').order('created_at',{ascending:false}).order('id',{ascending:false}).range(offset,offset+99); if(page.error) err(page.error.message); const rows=page.data as Issue[]; issues.push(...rows); if(rows.length<100)break; }
+    const issueActivity:IssueActivity[]=[];
+    for(let offset=0;;offset+=100){ const page=await supabase!.from('issue_activity').select('*').order('id',{ascending:true}).range(offset,offset+99); if(page.error) err(page.error.message); const rows=page.data as IssueActivity[]; issueActivity.push(...rows); if(rows.length<100)break; }
     if(wt.error) err(wt.error.message); if(dir.error) err(dir.error.message);
     const workflowRuns:Run[]=[];
     for(let offset=0;;offset+=100){ const page=await supabase!.from('workflow_runs').select('*').order('number',{ascending:false}).range(offset,offset+99); if(page.error) err(page.error.message); const rows=page.data as Run[]; workflowRuns.push(...rows); if(rows.length<100)break; }
     for (const result of [state, events, members]) if (result.error) err(result.error.message);
     return {
-      state: state.data as BenchState, issues, currentDepartment: own.data?.department as Department | null,
+      state: state.data as BenchState, issues, issueActivity, currentDepartment: own.data?.department as Department | null,
       events: events.data as StatusEvent[], members: members.data as Profile[],
       workflowRuns, workflowTemplates: wt.data as WorkflowTemplate[], directory: dir.data as DirectoryMember[],
     };
@@ -102,6 +115,7 @@ export const backend = {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'workflow_runs' }, listener)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'workflow_templates' }, listener)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'issues' }, listener)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'issue_activity' }, listener)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'status_events' }, listener)
       .subscribe();
     return () => { void supabase!.removeChannel(channel); };
@@ -120,13 +134,14 @@ export const backend = {
     if (demoMode) {
       if (!demoUser || !demoUser.is_active || demoUser.role === 'viewer' || demoUser.id !== profile.id) return err('Nincs operátori jogosultság.');
       if (input.workflow_run_id && !workflow.runs.some(r=>r.id===input.workflow_run_id && r.stop_fault)) return err('A hiba miatti leállítás nem található.');
-      demo.issues.unshift({ id: id(), ...input, status: 'active', created_by: demoUser.id, created_name: demoUser.username, created_at: now(), updated_at: now() });
+      const issue: Issue = { id: id(), ...input, status: 'active', created_by: demoUser.id, created_name: demoUser.username, created_at: now(), updated_at: now() };
+      demo.issues.unshift(issue); demo.issueActivity.push(demoCreated(issue));
       emit(); return;
     }
     const { error } = await supabase!.from('issues').insert(input);
     if (error) err(error.message);
   },
-  async updateIssue(issueId: string, patch: Partial<Pick<Issue, 'status' | 'estimated_fix_at'>> & { responsible_department?: Department }) {
+  async updateIssue(issueId: string, patch: Partial<Pick<Issue, 'estimated_fix_at'>> & { responsible_department?: Department }) {
     if ('responsible_department' in patch && !isDepartment(patch.responsible_department)) return err('Érvénytelen felelős részleg.');
     if (demoMode) {
       if (!demoUser?.is_active || demoUser.role === 'viewer') return err('Nincs operátori jogosultság.');
@@ -135,6 +150,20 @@ export const backend = {
       emit(); return;
     }
     const { error } = await supabase!.from('issues').update(patch).eq('id', issueId);
+    if (error) err(error.message);
+  },
+  async updateIssueProgress(issueId: string, expected: IssueStatus, next: IssueStatus, comment: string) {
+    if (demoMode) {
+      if (!demoUser) return err('Nincs belépés.');
+      const issue = demo.issues.find(i => i.id === issueId);
+      if (!issue) return err('A hibajegy nem található.');
+      const stamp = now();
+      const activity = makeProgressEvents(issue, demoUser, expected, next, comment, stamp, nextActivityId);
+      issue.status = next; issue.updated_at = stamp;
+      demo.issueActivity.push(...activity);
+      emit(); return;
+    }
+    const { error } = await supabase!.rpc('update_issue_progress', { p_issue_id: issueId, p_expected_status: expected, p_status: next, p_comment: comment });
     if (error) err(error.message);
   },
   async deleteIssue(issueId: string) {
