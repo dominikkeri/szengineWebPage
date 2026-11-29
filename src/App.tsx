@@ -66,14 +66,14 @@ function Login({ onLogin }: { onLogin: (profile: Profile) => void }) {
         <div className="hexagon hexagon-b" />
         <div className="hexagon hexagon-c" />
         <div className="hero-left-card">
-          <div className="hero-left-badge">ENGINE DEVELOPMENT</div>
+          <div className="hero-left-badge">TESTBENCH</div>
           <p className="eyebrow">SZENGINE POWERTRAIN PLATFORM</p>
           <h1>A fékpad minden<br /> <span>adata. Egy helyen.</span></h1>
           <p className="hero-desc">Élő állapotkövetés, hibadokumentáció, indítási és leállítási protokollok egy közös, belső felületen.</p>
           <div className="login-feature-grid">
             <div><Activity size={21} /><b>Állapotkövetés</b><span>Frissülő fékpadstátusz</span></div>
             <div><ListChecks size={21} /><b>Checklist</b><span>Dokumentált ellenőrzések</span></div>
-            <div><ShieldCheck size={21} /><b>Hozzáférés</b><span>Szerepkör alapú védelem</span></div>
+            <div><ShieldCheck size={21} /><b>Hozzáférés</b><span>Felelős részlegek számára</span></div>
           </div>
           
         </div>
@@ -93,7 +93,7 @@ function Login({ onLogin }: { onLogin: (profile: Profile) => void }) {
           <button type="submit" className="button primary login-submit" disabled={loading}>{loading ? 'Bejelentkezés...' : 'Belépés a rendszerbe'} <ArrowRight size={17}/></button>
         </form>
         {backend.demoMode && <div className="demo-login"><strong><CircleDot size={14}/> DEMÓ ÜZEMMÓD</strong><p>A megjelenítéshez: <code>dominik</code> / <code>Demo12345!</code>.<br/>Operátor: <code>operator</code>; megfigyelő: <code>megfigyelo</code> (ugyanazzal a jelszóval).</p><small>A demó nem használ valódi hitelesítést vagy adatbázist.</small></div>}
-        <p className="login-foot">Hozzáférésért fordulj a rendszer adminisztrátorához.</p>
+        <p className="login-foot">Hozzáférésért fordulj a rendszer adminisztrátorához.</p><br /><p className="login-foot"><a href="mailto:dominik.keri@szengine.hu">dominik.keri@szengine.hu</a></p>
       </section>
     </div>
     <div className="login-bottom">© SZEngine · Testbench Management <span>INTERNAL OPERATIONS PLATFORM</span></div>
