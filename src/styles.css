@@ -669,8 +669,11 @@ body {
   .hero-center p:last-child {font-size:14px;line-height:1.5;}
   .hero-label {font-size:11px;letter-spacing:.7px;}
   .hero-timestamp {font-size:11px;}
-  .stat-grid {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0;}
-  .stat-card:first-child {grid-column:1/-1;}
+  .stat-grid {grid-template-columns:minmax(0,1fr);gap:10px;margin:12px 0;}
+  .stat-grid > .stat-card {grid-column:1/-1;width:100%;min-width:0;}
+  .stat-grid .stat-head {align-items:center;}
+  .stat-grid .stat-head > span {min-width:0;overflow-wrap:normal;word-break:normal;}
+  .stat-grid .stat-icon {flex-shrink:0;}
   .stat-card {padding:14px;}
   .stat-head {font-size:10px;letter-spacing:.65px;line-height:1.5;align-items:center;}
   .stat-icon {width:32px;height:32px;flex-shrink:0;}
