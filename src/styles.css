@@ -986,3 +986,17 @@ body {
 .wf-engine-picker-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
 .wf-engine-picker p{margin:12px 0 0;font-size:12px;}
 @media(max-width:620px){.engine-admin-card{padding:15px;}.engine-admin-add,.wf-engine-picker-grid{grid-template-columns:minmax(0,1fr);}.engine-admin-add .button{width:100%;}.engine-hours-reading .stat-value{font-size:34px;}}
+
+/* Admin database backup and explicit destructive confirmation */
+.database-admin-card{padding:22px;margin:18px 0;display:grid;gap:14px;min-width:0;}
+.database-admin-card p{margin:0;line-height:1.55;}
+.database-admin-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;}
+.database-admin-counts>div{background:#f7f8fa;border:1px solid var(--sz-border);border-radius:8px;padding:13px;min-width:0;}
+.database-admin-counts small{display:block;color:var(--sz-muted);font-size:12px;line-height:1.5;}
+.database-admin-counts strong{display:block;font-size:25px;margin-top:6px;}
+.database-admin-note{border-left:3px solid #b30b12;padding:9px 12px;background:#fff7f7;font-size:13px;}
+.database-admin-card>.button{justify-self:start;}
+.database-admin-confirm{border:1px solid #e8c4c5;border-radius:9px;padding:15px;display:grid;gap:12px;}
+.database-confirm-check{display:flex;gap:10px;align-items:center;font-size:14px;}
+.database-confirm-check input{flex:none;width:18px;height:18px;accent-color:#b30b12;}
+@media(max-width:620px){.database-admin-card{padding:15px;}.database-admin-counts{grid-template-columns:minmax(0,1fr);}.database-admin-card .button{width:100%;min-height:48px;}}

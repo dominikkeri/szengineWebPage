@@ -4,6 +4,7 @@ import { demoMode, supabase } from './supabase';
 import type { BenchState, BenchStatus, ChecklistKind, Department, Issue, IssueActivity, IssueStatus, Profile, Role, Snapshot, StatusEvent } from './types';
 import { isDepartment } from './types';
 import { makeProgressEvents } from './issueProgress';
+import type { ArchiveExport, HistoryArchive } from './historyArchive';
 
 const now = () => new Date().toISOString();
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3600000).toISOString();
@@ -184,7 +185,28 @@ export const backend = {
     const {error}=await supabase!.rpc('workflow_submit_checklist',{p_run_id:runId,p_stage:stage,p_expected_items:draft.expectedItems,p_expected_setup:draft.expectedSetup,p_resolutions:draft.resolutions,p_final_hours:finalHours});
     if(error) err(error.message);
   },
-  async manageEngine(action:'create'|'archive'|'restore',engineId:string|null,name='') {
+  async exportHistory():Promise<ArchiveExport> {
+    if(demoMode){
+      if(!demoUser?.is_active||demoUser.role!=='admin')return err('Nincs admin jogosultság.');
+      const data:HistoryArchive=copy({format_version:1,issues:demo.issues,issue_activity:demo.issueActivity,workflow_runs:workflow.runs,engine_hour_events:[],bench_runs:[],checklist_runs:[],checklist_run_items:[],status_events:demo.events,engine_counters:workflow.engineCounters,checklist_items:[],workflow_templates:workflow.templates});
+      return {data,fingerprint:JSON.stringify(data),exported_at:now()};
+    }
+    const {data,error}=await supabase!.rpc('export_testbench_history');
+    if(error)err(error.message);
+    return data as ArchiveExport;
+  },
+  async purgeHistory(fingerprint:string):Promise<void> {
+    if(demoMode){
+      if(!demoUser?.is_active||demoUser.role!=='admin')return err('Nincs admin jogosultság.');
+      if(workflow.active()||demo.state.status==='running')return err('Aktív járatás alatt nem törölhető.');
+      const current=await backend.exportHistory();
+      if(current.fingerprint!==fingerprint)return err('A mentés óta módosultak az adatok. Töltsd le újra.');
+      demo.issues.splice(0);demo.issueActivity.splice(0);workflow.runs.splice(0);demo.events.splice(0);emit();return;
+    }
+    const {error}=await supabase!.rpc('purge_testbench_history',{p_fingerprint:fingerprint});
+    if(error)err(error.message);
+  },
+  async manageEngine(action:'create'|'archive'|'restore'|'delete',engineId:string|null,name='') {
     if(demoMode){if(!demoUser)return err('Nincs belépés.');workflow.manageEngine(demoUser,action,engineId,name);emit();return;}
     const {error}=await supabase!.rpc('manage_engine',{p_action:action,p_engine_id:engineId,p_name:name});
     if(error)err(error.message);
