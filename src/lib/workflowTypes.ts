@@ -13,6 +13,20 @@ export type WorkflowTemplate = { kind: ChecklistKind; revision: number; items: T
 export type PointResult = TemplatePoint & { checked_at: string | null; checked_by: string | null; checked_name: string | null; skipped_at?: string | null; skipped_by?: string | null; skipped_name?: string | null };
 export type DirectoryMember = { id: string; username: string };
 export type Run = { id: string; number: number; stage: WorkflowStage; setup: SavedSetup; created_at: string; created_by: string; created_name: string; pre_revision: number; post_revision: number; pre_items: PointResult[]; post_items: PointResult[]; pre_completed_at: string | null; pre_completed_name: string | null; started_at: string | null; started_name: string | null; stopped_at: string | null; stopped_name: string | null; closed_at: string | null; closed_name: string | null; stop_fault: boolean; };
+// Reuse configuration, never the previous run's attestations or live readings.
+export function previousSetup(runs: readonly Run[], user: DirectoryMember): { setup: Setup; source: Run | undefined } {
+  const setup: Setup = { motor:'',intake:'',exhaust:'',muffler:'',cam:'',map:'',purpose:'',attendees:user.username,initial_hours:null,responsible_id:user.id };
+  const source = runs.reduce<Run | undefined>((latest,r) =>
+    r.stage === 'completed' && (!latest || r.number > latest.number) ? r : latest, undefined);
+  if (source) {
+    for (const key of Object.keys(setupOptions) as (keyof typeof setupOptions)[]) {
+      const value = source.setup[key];
+      if ((setupOptions[key] as readonly string[]).includes(value)) setup[key] = value;
+    }
+    setup.map = source.setup.map;
+  }
+  return { setup, source };
+}
 export const isOpen = (r: Run) => r.stage !== 'completed' && r.stage !== 'cancelled';
 export const allResolved = (items: PointResult[]) => items.length > 0 && items.every(i => !!i.checked_at !== !!i.skipped_at);
 export function validateSetup(s: Setup, directory: DirectoryMember[]): SavedSetup {

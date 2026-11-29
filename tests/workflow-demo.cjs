@@ -11,6 +11,7 @@ try {
    fs.writeFileSync(path.join(out,name+'.js'),ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText);
  }
  const {DemoWorkflow}=require(path.join(out,'workflowDemo.js'));
+ const {previousSetup}=require(path.join(out,'workflowTypes.js'));
  const w=new DemoWorkflow();
  const admin={id:'a',username:'dominik',role:'admin',is_active:true}, op={id:'o',username:'operator',role:'operator',is_active:true}, viewer={id:'v',username:'viewer',role:'viewer',is_active:true};
  const users=[admin,op,viewer]; let state='idle'; let n=0;
@@ -18,6 +19,9 @@ try {
  const action=(a,data={},actor=op,id=w.active()?.id??null)=>w.action(actor,users,state,s=>state=s,a,id,data);
  const check=(name,fn)=>{fn();console.log('PASS '+name);n++;};
  check('52 pre-start / 7 shutdown points',()=>assert.deepEqual(w.templates.map(t=>t.items.length),[52,7]));
+ check('first setup has no previous configuration',()=>{const p=previousSetup([],op);assert.equal(p.source,undefined);assert.equal(p.setup.motor,'');assert.equal(p.setup.responsible_id,op.id);assert.equal(p.setup.initial_hours,null);});
+ check('prefill latest completed setup, not cancelled or open',()=>{const saved={...setup,responsible_name:'operator',initial_hours:42};const runs=[{number:8,stage:'cancelled',setup:{...saved,map:'CANCELLED'}},{number:3,stage:'completed',setup:{...saved,map:'OLD'}},{number:7,stage:'completed',setup:saved},{number:9,stage:'preparing',setup:{...saved,map:'OPEN'}}];const p=previousSetup(runs,admin);assert.equal(p.source.number,7);assert.equal(p.setup.motor,'GEN1');assert.equal(p.setup.intake,'NGT');assert.equal(p.setup.exhaust,'NGT');assert.equal(p.setup.muffler,'RC-1 dob');assert.equal(p.setup.cam,'Roulett');assert.equal(p.setup.map,'MAP_01');assert.equal(p.setup.initial_hours,null);assert.equal(p.setup.purpose,'');assert.equal(p.setup.attendees,admin.username);assert.equal(p.setup.responsible_id,admin.id);assert.equal(p.setup.responsible_name,undefined);p.setup.map='changed';assert.equal(saved.map,'MAP_01');});
+ check('obsolete configuration option remains blank',()=>{const p=previousSetup([{number:1,stage:'completed',setup:{...setup,motor:'legacy'}}],op);assert.equal(p.setup.motor,'');assert.equal(p.setup.map,'MAP_01');});
  check('viewer cannot open',()=>assert.throws(()=>action('create',{setup},viewer)));
  check('invalid setup rejected',()=>assert.throws(()=>action('create',{setup:{...setup,motor:'wrong'}})));
  check('non-idle bench cannot open',()=>{state='maintenance';assert.throws(()=>action('create',{setup}));state='idle';});
@@ -38,7 +42,7 @@ try {
  check('stop updates physical state record, opens post checklist',()=>{action('stop');assert.equal(state,'idle');assert.equal(first.stage,'shutdown');assert(first.stopped_at);});
  check('next run and closure blocked until shutdown complete',()=>{assert.throws(()=>action('create',{setup}));assert.throws(()=>action('close'));});
  check('close with checked and N/A shutdown points',()=>{for(const i of first.post_items.slice(0,-1))action('tick',{point_id:i.id,checked:true},admin);action('skip',{point_id:first.post_items.at(-1).id,skipped:true},admin);action('close');assert.equal(first.stage,'completed');assert(first.closed_at);assert.equal(w.active(),undefined);});
- check('second run uses revised template; history unchanged',()=>{action('create',{setup});assert.equal(w.active().number,2);assert.equal(w.active().pre_items[0].title,'Új tesztpont');assert.equal(first.pre_items[0].title,oldTitle);assert.equal(first.post_items[0].checked_by,'a');});
+ check('second run uses revised template; history unchanged',()=>{const p=previousSetup(w.runs,op);action('create',{setup:{...p.setup,purpose:'Second test',initial_hours:1}});assert(w.active().pre_items.every(i=>!i.checked_at&&!i.skipped_at));assert(w.active().post_items.every(i=>!i.checked_at&&!i.skipped_at));assert.equal(w.active().number,2);assert.equal(w.active().pre_items[0].title,'Új tesztpont');assert.equal(first.pre_items[0].title,oldTitle);assert.equal(first.post_items[0].checked_by,'a');});
  check('cancel preserves separate history',()=>{action('cancel');assert.equal(w.runs[0].stage,'cancelled');assert.equal(w.runs[1].stage,'completed');});
  check('fault stop records flag and still requires shutdown checklist',()=>{action('create',{setup});const r=w.active();for(const i of r.pre_items)action('tick',{point_id:i.id,checked:true});action('ready');action('start');action('stop',{fault:true});assert.equal(state,'fault');assert.equal(r.stage,'shutdown');assert(r.stop_fault);assert.throws(()=>action('close'));assert.throws(()=>action('create',{setup}));});
  check('archived N/A survives later runs',()=>{assert(first.pre_items[0].skipped_at);assert.equal(first.pre_items[0].checked_at,null);assert.equal(first.post_items.at(-1).skipped_by,'a');});
