@@ -1,5 +1,10 @@
 import type { Run, WorkflowTemplate, DirectoryMember } from "./workflowTypes";
 export type Role = 'admin' | 'operator' | 'viewer';
+export const departments = ['application', 'testbench', 'electronics'] as const;
+export type Department = typeof departments[number];
+export const departmentName: Record<Department, string> = { application: 'Aplikatőr', testbench: 'Fékpad', electronics: 'Elektró' };
+export const isDepartment = (value: unknown): value is Department => departments.some(d => d === value);
+export const departmentLabel = (value: Department | null | undefined): string => value ? departmentName[value] : 'Nincs hozzárendelve';
 export type BenchStatus = 'idle' | 'running' | 'maintenance' | 'fault';
 export type IssueStatus = 'active' | 'in_progress' | 'done';
 export type Priority = 'low' | 'medium' | 'high';
@@ -11,6 +16,7 @@ export interface Profile {
   username: string;
   email: string;
   role: Role;
+  department: Department | null;
   is_active: boolean;
   created_at: string;
 }
@@ -25,6 +31,9 @@ export interface BenchState {
 export interface Issue {
   id: string;
   workflow_run_id?: string | null;
+  responsible_department: Department | null;
+  deleted_at?: string | null;
+  deleted_by?: string | null;
   title: string;
   description: string;
   priority: Priority;
@@ -68,6 +77,7 @@ export interface StatusEvent {
 export interface Snapshot {
   state: BenchState;
   issues: Issue[];
+  currentDepartment?: Department | null;
   events: StatusEvent[];
   members: Profile[];
   workflowRuns: Run[];
