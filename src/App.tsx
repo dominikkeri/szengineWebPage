@@ -76,7 +76,7 @@ function Login({ onLogin }: { onLogin: (profile: Profile) => void }) {
         <div className="hero-left-card">
           <div className="hero-left-badge">TESTBENCH</div>
           <p className="eyebrow">SZENGINE POWERTRAIN PLATFORM</p>
-          <h1>A fékpad minden<br /> <span>adata. Egy helyen.</span></h1>
+          <h1>A szó elszáll<br /> <span>Testbench Controll megmarad</span></h1>
           <p className="hero-desc">Élő állapotkövetés, hibadokumentáció, indítási és leállítási protokollok egy közös, belső felületen.</p>
           <div className="login-feature-grid">
             <div><Activity size={21} /><b>Állapotkövetés</b><span>Frissülő fékpadstátusz</span></div>
