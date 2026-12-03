@@ -12,6 +12,9 @@ const item=(id,department,status='active',priority='medium',deleted_at=null)=>({
 const issues=[item('a','application'),item('b','testbench'),item('c','electronics','in_progress','high'),item('d','electronics','done'),item('e','electronics','active','low','2026-11-29'),item('f',null),item('g','electronics')];
 const ids=x=>x.map(i=>i.id);
 assert.deepEqual(ids(relevantIssues(issues,'electronics',false)),['c','g']);
+assert.deepEqual(ids(relevantIssues(issues,'leadership',false)),['c','a','b','f','g']);
+assert.deepEqual(ids(relevantIssues(issues,'leadership',true)),['c','a','b','f','g']);
+assert.deepEqual(ids(relevantIssues([...issues,item('lead','leadership')],'leadership',false)),['c','a','b','f','g','lead']);
 assert.deepEqual(ids(relevantIssues(issues,'testbench',false)),['b']);
 assert.deepEqual(ids(relevantIssues(issues,'application',true)),['a']);
 assert.deepEqual(ids(relevantIssues(issues,null,false)),[]);
@@ -33,4 +36,4 @@ assert.deepEqual(ids(mixed),original);
 assert.deepEqual(sortIssues([]),[]);
 assert.deepEqual(ids(sortIssues(mixed.filter(i=>i.status==='done'))),['done-high','done-medium','done-low']);
 assert.deepEqual(ids(sortIssues(mixed.map(i=>i.id==='open-high-new'?{...i,status:'done'}:i))),['open-high-old','open-medium','open-low','done-high','open-high-new','done-medium','done-low']);
-console.log('12 issue visibility and sorting checks passed');
+console.log('15 issue visibility and sorting checks passed');

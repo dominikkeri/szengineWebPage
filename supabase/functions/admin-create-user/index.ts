@@ -30,7 +30,7 @@ Deno.serve(async (req) => {
       typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 ||
       typeof password !== 'string' || password.length < 10 || password.length > 200 ||
       !['admin', 'operator', 'viewer'].includes(role) ||
-      (department !== undefined && !['application', 'testbench', 'electronics'].includes(department))) {
+      (department !== undefined && !['application', 'testbench', 'electronics', 'leadership'].includes(department))) {
       return response({ error: 'Hibás adatok. A jelszó legalább 10 karakter legyen.' }, 400);
     }
     const { data: userCreation, error: createError } = await admin.auth.admin.createUser({
