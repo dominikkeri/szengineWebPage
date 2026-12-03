@@ -3,3 +3,6 @@ verify_jwt = false
 
 [functions.admin-create-user]
 verify_jwt = false
+
+[functions.send-department-push]
+verify_jwt = false
