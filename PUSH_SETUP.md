@@ -3,7 +3,7 @@
 ## 1. Adatbázis
 Futtasd a 015_department_push.sql migrációt a Supabase SQL Editorban, a 014 után.
 A korábbi eseményekből nem készülnek visszamenőleges értesítések. Az új események tranzakcióban kerülnek a várólistába.
-A feliratkozások és a várólista nem olvasható közvetlenül a kliensből. Aktív tag saját eszközét kezelheti; csak az érintett részleg aktív tagjai kapnak üzenetet, az esemény szerzője nem.
+A feliratkozások és a várólista nem olvasható közvetlenül a kliensből. Aktív tag saját eszközét kezelheti; az érintett részleg és (a 016_leadership_department.sql után) a Vezetőség aktív tagjai kapnak üzenetet, az esemény szerzője nem. A Vezetőség az összes részleg új eseményeiről értesül. A hozzáférési szerepkör változatlan.
 
 ## 2. Kulcsok
 PowerShellben a repo gyökeréből:
@@ -42,8 +42,8 @@ A felső harang ikon > Értesítések engedélyezése. Ezt minden telefonon kül
 Az értesítések nem tartalmaznak hibaleírást vagy kommentet. Koppintáskor a hibajegylista a kapcsolódó hibajegyet lenyitja.
 
 ## 6. Éles teszt (két külön eszköz/fiók)
-1. Egy Elektró és egy Aplikatőr tag engedélyezze az értesítéseket. Egy harmadik fiók hozzon létre Elektró hibát: csak Elektró kapjon.
-2. Adja át Aplikatőrnek: az átvevő részleg kapjon. Komment és Megoldva az új részlegnek érkezzen; a szerző ne kapja meg saját eseményét.
+1. Egy Elektró és egy Aplikatőr tag engedélyezze az értesítéseket. Egy harmadik fiók hozzon létre Elektró hibát: Elektró és Vezetőség kapjon, Aplikatőr ne.
+2. Adja át Aplikatőrnek: az átvevő részleg és a Vezetőség kapjon. Komment és Megoldva az új részlegnek és a Vezetőségnek érkezzen; a szerző ne kapja meg saját eseményét.
 3. Zárd le a telefont, ellenőrizd a push-t és koppintás utáni hibajegyet. Teszteld a kikapcsolást és kijelentkezést.
 4. Supabase SQL Editor (admin adatbázis-konzol): select kind, count(*) from public.push_deliveries group by kind; Ellenőrizd a Cron és Edge Function logokat. Ne exportáld a push_subscriptions kulcsait.
 5. Ellenőrizd, hogy a hibajegy-archívum törlése a hozzá tartozó várólistát is eltávolítja (ON DELETE CASCADE), a feliratkozások megmaradnak.

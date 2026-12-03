@@ -24,7 +24,7 @@ export function makeHandoffEvents(issue: Issue, actor: Profile, expectedDepartme
   if (issue.deleted_at) throw Error('A hibajegy törölt.');
   if (issue.responsible_department !== expectedDepartment || issue.status !== expectedStatus) throw Error('A hibajegy időközben változott. Frissítsd az adatokat.');
   if (issue.status === 'done') throw Error('A megoldott hibajegyet először nyisd újra.');
-  if (!['application','testbench','electronics'].includes(target) || target === expectedDepartment) throw Error('Válassz másik részleget.');
+  if (!['application','testbench','electronics','leadership'].includes(target) || target === expectedDepartment) throw Error('Válassz másik részleget.');
   const body = comment.trim();
   if ([...body].length > MAX_ISSUE_COMMENT) throw Error('A komment legfeljebb 2000 karakter lehet.');
   const common = {issue_id:issue.id,actor_id:actor.id,actor_name:actor.username,created_at:timestamp};

@@ -1,8 +1,8 @@
 import type { Run, WorkflowTemplate, DirectoryMember, EngineCounter } from "./workflowTypes";
 export type Role = 'admin' | 'operator' | 'viewer';
-export const departments = ['application', 'testbench', 'electronics'] as const;
+export const departments = ['application', 'testbench', 'electronics', 'leadership'] as const;
 export type Department = typeof departments[number];
-export const departmentName: Record<Department, string> = { application: 'Aplikatőr', testbench: 'Fékpad', electronics: 'Elektró' };
+export const departmentName: Record<Department, string> = { application: 'Aplikatőr', testbench: 'Fékpad', electronics: 'Elektró', leadership: 'Vezetőség' };
 export const isDepartment = (value: unknown): value is Department => departments.some(d => d === value);
 export const departmentLabel = (value: Department | null | undefined): string => value ? departmentName[value] : 'Nincs hozzárendelve';
 export type BenchStatus = 'idle' | 'running' | 'maintenance' | 'fault';

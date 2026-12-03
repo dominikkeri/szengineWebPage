@@ -34,7 +34,7 @@ export function PushSettings({department}:{department:Department|null|undefined}
   };
   return <section className="push-settings" aria-label="Push értesítések">
     <div className="push-settings-head"><Bell size={20}/><h3>Részlegértesítések</h3></div>
-    <p>Új hibajegyek, átvételek, kommentek és lezárások a saját részlegednél.</p>
+    <p>Új hibajegyek, átvételek, kommentek és lezárások {department==='leadership'?'minden részlegnél.':'a saját részlegednél.'}</p>
     <div className="push-settings-dept"><span>Saját részleg</span><strong>{departmentLabel(department)}</strong></div>
     {home?<p>iPhone-on a főképernyőre telepített SZEngine alkalmazásból engedélyezd az értesítéseket.</p>:!supported?<p>Ez a böngésző vagy eszköz nem támogatja a Web Push értesítéseket.</p>:!configured?<p>Az értesítési szolgáltatás még nincs beállítva.</p>:<>
       <p role="status">{loading?'Értesítések ellenőrzése…':enabled?'Értesítések bekapcsolva ezen az eszközön.':!department?'Az adminisztrátornak először részleget kell hozzád rendelnie.':Notification.permission==='denied'?'Az értesítéseket a rendszerbeállításokban kell engedélyezned.':'Értesítések kikapcsolva ezen az eszközön.'}</p>

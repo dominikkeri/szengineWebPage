@@ -45,4 +45,6 @@ assert.throws(()=>handoff(handoffIssue,actor,'electronics','active','electronics
 assert.throws(()=>handoff(handoffIssue,actor,'electronics','active','unknown'));
 assert.throws(()=>handoff(handoffIssue,actor,'electronics','active','application','x'.repeat(2001)));
 assert.equal(handoffIssue.responsible_department,'electronics');
-console.log('18 departmental handoff checks passed');
+assert.equal(handoff(handoffIssue,actor,'electronics','active','leadership')[1].to_department,'leadership');
+assert.equal(handoff({...handoffIssue,responsible_department:'leadership'},actor,'leadership','active','electronics')[1].from_department,'leadership');
+console.log('20 departmental handoff checks passed');

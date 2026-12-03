@@ -12,6 +12,8 @@
 
 **Checklist csomagolt mentés:** futtasd a `008_checklist_batch.sql` migrációt a 007 után. A pipák és N/A jelölések helyi, böngészőfülhöz kötött piszkozatban maradnak; az alsó lezárás gomb egy RPC-ben menti a pontokat és az állapotváltást. Másik eszköz módosításakor újratöltés szükséges. A szerver a mentés időpontját és a bejelentkezett mentőt rögzíti az új pontoknál; a már mentett, változatlan pontok eredeti adatai megmaradnak.
 
+**Vezetőség részleg:** 016_leadership_department.sql a 015 után; frontend frissítés és az admin-create-user Edge Function újratelepítése szükséges. A Vezetőség minden részleg hibajegy-értesítését megkapja és az áttekintőoldalon minden nyitott hibát lát. Nem jelent automatikusan adminjogot; aktív feliratkozás szükséges, saját eseményekről továbbra sincs push. A meglévő Cron, VAPID és küldő Edge Function változatlan. SQL útvonalteszt: supabase/tests/leadership_push.sql.
+
 **Részlegspecifikus push értesítések:** 015_department_push.sql a 014 után, majd a [PUSH_SETUP.md](PUSH_SETUP.md) telepítési útmutató. A push funkció külön aktiválást, VAPID kulcsokat, Edge Functiont és Cron beállítást igényel. A harang ikon minden bejelentkezett felhasználónál elérhető.
 
 **Részlegek közötti hibajegy-átadás:** 014_issue_department_handoff.sql (013 után). Az admin/operátor a nyitott hibajegyet másik részleghez adhatja át; az állapot Folyamatban lesz, az átadó, régi és új részleg, időpont és opcionális megjegyzés egy tranzakcióban naplózódik. Régi átadások nem rekonstruálhatók. A 014 után a régi frontend közvetlen részlegmódosítása már nem engedélyezett, ezért frissítsd a frontendet is.

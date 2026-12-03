@@ -13,5 +13,5 @@ export function sortIssues(issues: readonly Issue[]): Issue[] {
 }
 export function relevantIssues(issues: Issue[], department: Department | null | undefined, admin: boolean): Issue[] {
   return sortIssues(openIssues(issues)
-    .filter(i => department ? i.responsible_department === department : admin));
+    .filter(i => department === 'leadership' || (department ? i.responsible_department === department : admin)));
 }

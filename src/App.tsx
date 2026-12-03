@@ -242,7 +242,7 @@ function Dashboard({ snap, user, tick, mutate, navigate, busy }: { snap: Snapsho
   const openIssues = listOpenIssues(snap.issues);
   const department = snap.currentDepartment === undefined ? user.department : snap.currentDepartment;
   const relevant = relevantIssues(snap.issues, department, user.role === 'admin');
-  const relevantTitle = department ? `Saját részleg hibái – ${departmentLabel(department)}` : user.role === 'admin' ? 'Összes nyitott hibajegy' : 'Saját részleg hibái';
+  const relevantTitle = department === 'leadership' ? 'Összes nyitott hibajegy – Vezetőség' : department ? `Saját részleg hibái – ${departmentLabel(department)}` : user.role === 'admin' ? 'Összes nyitott hibajegy' : 'Saját részleg hibái';
   const activeRun = snap.workflowRuns.find(isOpen);
   return <>
     <div className="page-heading"><div><p className="eyebrow">POWERTRAIN / TESTBENCH</p><h1>Fékpad áttekintés</h1><p className="page-sub">A mérőrendszer aktuális állapota és legfontosabb információi.</p></div><Chip color={backend.demoMode ? 'amber' : 'green'}><Radio size={13}/>{backend.demoMode ? 'DEMÓ ADATOK' : 'ÉLŐ ADATKAPCSOLAT'}</Chip></div>
@@ -252,7 +252,7 @@ function Dashboard({ snap, user, tick, mutate, navigate, busy }: { snap: Snapsho
     </Card>
     <div className="stat-grid">
       <Card className="stat-card"><div className="stat-head"><span>LEGUTÓBBI JÁRATÁS ÓTA</span><div className="stat-icon stat-red"><Clock3 size={20}/></div></div><strong className="stat-value elapsed">{relativeTime(snap.state.last_run_at, tick)}</strong><small>{snap.state.last_run_at ? `Utolsó leállítás: ${dateString(snap.state.last_run_at)}` : 'Nincs még rögzített leállítás'}</small></Card>
-      <Card className="stat-card"><div className="stat-head"><span>NYITOTT HIBAJEGYEK</span><div className="stat-icon stat-amber"><AlertTriangle size={20}/></div></div><strong className="stat-value">{openIssues.length.toString().padStart(2, '0')}</strong><small>{openIssues.filter(i => i.priority === 'high').length} magas prioritású · {department ? `${relevant.length} saját részleg` : 'összes részleg'}</small></Card>
+      <Card className="stat-card"><div className="stat-head"><span>NYITOTT HIBAJEGYEK</span><div className="stat-icon stat-amber"><AlertTriangle size={20}/></div></div><strong className="stat-value">{openIssues.length.toString().padStart(2, '0')}</strong><small>{openIssues.filter(i => i.priority === 'high').length} magas prioritású · {department && department !== 'leadership' ? `${relevant.length} saját részleg` : 'összes részleg'}</small></Card>
       <EngineHoursCard snap={snap} user={user} busy={busy} mutate={mutate}/>
     </div>
     <Card className="status-edit-panel">
