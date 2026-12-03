@@ -1035,3 +1035,19 @@ body {
 .issue-detail-editor .issue-controls{grid-template-columns:minmax(0,1fr);}
 .issue-detail-editor .issue-deadline-editor{max-width:440px!important;}
 @media(max-width:620px){.issue-handoff-panel{padding:15px;}.issue-handoff-form{grid-template-columns:minmax(0,1fr);}.issue-handoff-form>.button{width:100%;min-height:48px;}.issue-handoff-current{flex-wrap:wrap;}}
+
+/* Per-device notification opt-in, responsive header */
+.top-push{display:grid;place-items:center;flex-shrink:0;width:38px;height:38px;border:0;border-radius:8px;color:#fff;background:transparent;}
+.top-push:hover,.top-push[aria-expanded=true]{background:#ffffff24;}
+.push-settings{border:1px solid var(--sz-border);background:#fff;border-radius:12px;padding:18px;margin:0 0 18px;display:grid;gap:12px;max-width:620px;min-width:0;}
+.push-settings-head{display:flex;align-items:center;gap:10px;color:var(--sz-red);}
+.push-settings-head h3{margin:0;color:var(--sz-ink);}
+.push-settings p{margin:0;font-size:14px;line-height:1.55;}
+.push-settings small{color:var(--sz-muted);font-size:12px;line-height:1.5;}
+.push-settings-dept{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#f7f8fa;border-radius:8px;padding:10px 12px;font-size:13px;}
+.push-settings .button{justify-self:start;}
+.push-settings-error{color:#b30b12;overflow-wrap:anywhere;}
+@media(max-width:620px){.top-push{width:36px;height:44px;}.push-settings{padding:14px;}.push-settings .button{width:100%;min-height:44px;}}
+@media(max-width:380px){.topbar-right .top-refresh,.topbar-right .mobile-logout,.topbar-right .top-push{width:34px;}.mobile-brand .brand-sub{letter-spacing:1px;}.mobile-brand .brand-word,.mobile-brand .brand-word span{font-size:17px;}}
+
+.issue-detail-card [id^='issue-detail-']{scroll-margin-top:110px;}
