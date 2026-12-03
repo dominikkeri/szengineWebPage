@@ -61,7 +61,6 @@ Demo logins:
 
 | Username | Password | Role |
 |---|---|---|
-| `dominik` | `Demo12345!` | Admin |
 | `operator` | `Demo12345!` | Operator |
 | `megfigyelo` | `Demo12345!` | Viewer |
 
