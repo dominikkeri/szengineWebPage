@@ -5,7 +5,7 @@ import {
   ChevronDown, ChevronRight, CircleDot, ClipboardCheck, Clock3, Eye, EyeOff,
   FileWarning, History, LayoutDashboard, ListChecks, LockKeyhole, LogOut,
   Plus, Power, Radio, RefreshCw, Search, ShieldCheck, SlidersHorizontal, UserRound,
-  UsersRound, Wrench, X, Trash2, MessageSquare, Download, Database,
+  UsersRound, Wrench, X, Trash2, MessageSquare, ArrowRightLeft, Download, Database,
 } from 'lucide-react';
 import { Workflow, RunHistory, ChecklistAdmin } from './Workflow';
 import { isOpen, stageName, recordedEngineHours, validEngineHours, engineKey, type EngineMotor, type Run } from './lib/workflowTypes';
@@ -332,17 +332,41 @@ function IssueProgress({ issue, activity, canEdit, busy, mutate }: {
     <h4>Eseménynapló</h4>
     <ol className="issue-activity-list">
       {[...activity].sort((a,b) => a.created_at.localeCompare(b.created_at) || a.id-b.id).map(ev => <li key={ev.id}>
-        <div className="issue-activity-marker">{ev.kind === 'comment' ? <MessageSquare size={17}/> : ev.kind === 'created' ? <Plus size={17}/> : <Activity size={17}/>}</div>
+        <div className="issue-activity-marker">{ev.kind === 'comment' ? <MessageSquare size={17}/> : ev.kind === 'created' ? <Plus size={17}/> : ev.kind === 'department_changed' ? <ArrowRightLeft size={17}/> : <Activity size={17}/>}</div>
         <div className="issue-activity-content">
           <div className="issue-activity-meta"><strong>{ev.actor_name ?? 'Rendszer'}</strong><time dateTime={ev.created_at}>{dateString(ev.created_at)}</time></div>
-          {ev.kind === 'created' && <p>Hibajegy létrehozva.</p>}
+          {ev.kind === 'created' && <p>Hibajegy létrehozva.{ev.to_department && <> Felelős részleg: <strong>{departmentLabel(ev.to_department)}</strong>.</>}</p>}
           {ev.kind === 'baseline' && <p>Állapot az előzménykövetés bevezetésekor: <strong>{ev.to_status && issueName[ev.to_status]}</strong>. Korábbi állapotváltások nem ismertek.</p>}
           {ev.kind === 'status_changed' && <p>Állapotváltozás: <strong>{ev.from_status && issueName[ev.from_status]} → {ev.to_status && issueName[ev.to_status]}</strong></p>}
+          {ev.kind === 'department_changed' && <><p className="issue-handoff-event">Hibajegy átadva: <strong>{departmentLabel(ev.from_department)} → {departmentLabel(ev.to_department)}</strong></p>{ev.body&&<p className="issue-comment-body">{ev.body}</p>}</>}
           {ev.kind === 'comment' && <p className="issue-comment-body">{ev.body}</p>}
         </div>
       </li>)}
       {!activity.length && <li className="muted">Még nincs rögzített esemény.</li>}
     </ol>
+  </section>;
+}
+
+function IssueHandoff({issue,busy,mutate}:{issue:Issue;busy:boolean;mutate:(fn:()=>Promise<unknown>)=>Promise<boolean>}) {
+  const [target,setTarget]=useState<Department|''>('');
+  const [comment,setComment]=useState('');
+  useEffect(()=>{setTarget('');setComment('');},[issue.responsible_department,issue.status]);
+  const valid=isDepartment(target)&&target!==issue.responsible_department;
+  const submit=async(e:FormEvent)=>{
+    e.preventDefault();
+    if(busy||issue.status==='done'||!isDepartment(target)||!valid)return;
+    const ok=await mutate(()=>backend.handoffIssue(issue.id,issue.responsible_department,issue.status,target,comment));
+    if(ok){setTarget('');setComment('');}
+  };
+  return <section className="issue-handoff-panel">
+    <h3><ArrowRightLeft size={18}/> Átadás másik részlegnek</h3>
+    <div className="issue-handoff-current"><span>Jelenlegi felelős részleg</span><strong>{departmentLabel(issue.responsible_department)}</strong></div>
+    {issue.status==='done'?<p className="muted">Megoldott hibajegy átadásához először nyisd újra a hibajegyet.</p>:<form className="issue-handoff-form" onSubmit={submit}>
+      <div className="form-field"><label htmlFor={`handoff-dept-${issue.id}`}>Átvevő részleg</label><select required id={`handoff-dept-${issue.id}`} value={target} disabled={busy} onChange={e=>{const d=e.target.value;setTarget(isDepartment(d)?d:'');}}><option value="">Válassz részleget...</option>{departments.filter(d=>d!==issue.responsible_department).map(d=><option key={d} value={d}>{departmentLabel(d)}</option>)}</select></div>
+      <div className="form-field"><label htmlFor={`handoff-comment-${issue.id}`}>Átadási megjegyzés (opcionális)</label><textarea id={`handoff-comment-${issue.id}`} rows={3} maxLength={MAX_ISSUE_COMMENT} value={comment} disabled={busy} onChange={e=>setComment(e.target.value)} placeholder="Mi készült el, mit kell a következő részlegnek elvégeznie?"/><small className="issue-comment-count">{comment.length}/{MAX_ISSUE_COMMENT}</small></div>
+      <p className="muted">Az átadás után a hibajegy Folyamatban állapotú lesz, és az új részleg áttekintőoldalán jelenik meg. Az átadás és a megjegyzés az eseménynaplóban megmarad.</p>
+      <button className="button primary" type="submit" disabled={busy||!valid||comment.length>MAX_ISSUE_COMMENT}><ArrowRightLeft size={17}/> Hibajegy átadása</button>
+    </form>}
   </section>;
 }
 
@@ -401,10 +425,10 @@ function IssueRow({ issue, activity, creatorName, deletedByName, runNumber, canE
           </section>
         </div>
         <IssueProgress issue={issue} activity={activity} canEdit={canEdit} busy={busy} mutate={mutate}/>
+        {canEdit && <IssueHandoff issue={issue} busy={busy} mutate={mutate}/>}
         {canEdit && <section className="issue-detail-editor">
           <h3><SlidersHorizontal size={18}/> Hibajegy kezelése</h3>
           <div className="issue-controls">
-            <div className="form-field"><label htmlFor={`dept-${issue.id}`}>Felelős részleg</label><select id={`dept-${issue.id}`} value={issue.responsible_department ?? ''} disabled={busy} onChange={e => {const d = e.target.value; if (isDepartment(d)) void mutate(() => backend.updateIssue(issue.id, { responsible_department: d }));}}><option value="" disabled>Nincs hozzárendelve</option><DepartmentOptions/></select></div>
             <div className="form-field issue-deadline-editor"><label htmlFor={`date-${issue.id}`}>Tervezett megoldás</label><div className="inline-date"><input id={`date-${issue.id}`} type="datetime-local" value={date} disabled={busy} onChange={e => setDate(e.target.value)}/><button type="button" className="button secondary" disabled={busy || !dateChanged} onClick={() => mutate(() => backend.updateIssue(issue.id, { estimated_fix_at: date ? new Date(date).toISOString() : null }))}>Mentés</button></div></div>
           </div>
         </section>}
