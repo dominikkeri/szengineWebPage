@@ -47,7 +47,9 @@ export interface Issue {
 export interface IssueActivity {
   id: number;
   issue_id: string;
-  kind: 'created' | 'baseline' | 'status_changed' | 'comment';
+  kind: 'created' | 'baseline' | 'status_changed' | 'comment' | 'department_changed';
+  from_department?: Department | null;
+  to_department?: Department | null;
   from_status: IssueStatus | null;
   to_status: IssueStatus | null;
   body: string;

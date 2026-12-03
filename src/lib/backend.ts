@@ -3,7 +3,7 @@ import type { Run, WorkflowTemplate, DirectoryMember, TemplatePoint, ChecklistDr
 import { demoMode, supabase } from './supabase';
 import type { BenchState, BenchStatus, ChecklistKind, Department, Issue, IssueActivity, IssueStatus, Profile, Role, Snapshot, StatusEvent } from './types';
 import { isDepartment } from './types';
-import { makeProgressEvents } from './issueProgress';
+import { makeProgressEvents, makeHandoffEvents } from './issueProgress';
 import type { ArchiveExport, HistoryArchive } from './historyArchive';
 import type { DatabaseUsage } from './databaseUsage';
 
@@ -35,7 +35,7 @@ let demo: Snapshot = {
 let activitySequence = 0;
 const nextActivityId = () => ++activitySequence;
 function demoCreated(issue: Issue): IssueActivity {
-  return { id: nextActivityId(), issue_id: issue.id, kind: 'created', from_status: null, to_status: 'active', body: '', actor_id: issue.created_by, actor_name: issue.created_name ?? null, created_at: issue.created_at };
+  return { id: nextActivityId(), issue_id: issue.id, kind: 'created', to_department: issue.responsible_department, from_status: null, to_status: 'active', body: '', actor_id: issue.created_by, actor_name: issue.created_name ?? null, created_at: issue.created_at };
 }
 for (const issue of demo.issues) {
   demo.issueActivity.push(demoCreated(issue));
@@ -145,8 +145,7 @@ export const backend = {
     const { error } = await supabase!.from('issues').insert(input);
     if (error) err(error.message);
   },
-  async updateIssue(issueId: string, patch: Partial<Pick<Issue, 'estimated_fix_at'>> & { responsible_department?: Department }) {
-    if ('responsible_department' in patch && !isDepartment(patch.responsible_department)) return err('Érvénytelen felelős részleg.');
+  async updateIssue(issueId: string, patch: Partial<Pick<Issue, 'estimated_fix_at'>>) {
     if (demoMode) {
       if (!demoUser?.is_active || demoUser.role === 'viewer') return err('Nincs operátori jogosultság.');
       if (!demo.issues.some(x => x.id === issueId && !x.deleted_at)) return err('A hibajegy nem található vagy törölt.');
@@ -155,6 +154,20 @@ export const backend = {
     }
     const { error } = await supabase!.from('issues').update(patch).eq('id', issueId);
     if (error) err(error.message);
+  },
+  async handoffIssue(issueId:string,expectedDepartment:Department|null,expectedStatus:IssueStatus,target:Department,comment:string) {
+    if(!isDepartment(target))return err('Érvénytelen részleg.');
+    if(demoMode){
+      if(!demoUser)return err('Nincs belépés.');
+      const issue=demo.issues.find(i=>i.id===issueId);
+      if(!issue)return err('A hibajegy nem található.');
+      const stamp=now();
+      const events=makeHandoffEvents(issue,demoUser,expectedDepartment,expectedStatus,target,comment,stamp,nextActivityId);
+      issue.responsible_department=target;issue.status='in_progress';issue.updated_at=stamp;
+      demo.issueActivity.push(...events);emit();return;
+    }
+    const {error}=await supabase!.rpc('handoff_issue',{p_issue_id:issueId,p_expected_department:expectedDepartment,p_expected_status:expectedStatus,p_target_department:target,p_comment:comment});
+    if(error)err(error.message);
   },
   async updateIssueProgress(issueId: string, expected: IssueStatus, next: IssueStatus, comment: string) {
     if (demoMode) {

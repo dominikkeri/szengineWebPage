@@ -12,6 +12,8 @@
 
 **Checklist csomagolt mentés:** futtasd a `008_checklist_batch.sql` migrációt a 007 után. A pipák és N/A jelölések helyi, böngészőfülhöz kötött piszkozatban maradnak; az alsó lezárás gomb egy RPC-ben menti a pontokat és az állapotváltást. Másik eszköz módosításakor újratöltés szükséges. A szerver a mentés időpontját és a bejelentkezett mentőt rögzíti az új pontoknál; a már mentett, változatlan pontok eredeti adatai megmaradnak.
 
+**Részlegek közötti hibajegy-átadás:** 014_issue_department_handoff.sql (013 után). Az admin/operátor a nyitott hibajegyet másik részleghez adhatja át; az állapot Folyamatban lesz, az átadó, régi és új részleg, időpont és opcionális megjegyzés egy tranzakcióban naplózódik. Régi átadások nem rekonstruálhatók. A 014 után a régi frontend közvetlen részlegmódosítása már nem engedélyezett, ezért frissítsd a frontendet is.
+
 **Hibajegy előrehaladás és kommentek:** a 007_issue_progress.sql migráció szükséges (006 után). Az állapotváltás és a komment atomi művelet, az előzmények nem szerkeszthetők. Teszt: `node tests/issue-progress.cjs`. A meglévő hibajegyek korábbi állapotváltásainak szerzője és ideje nem ismert; csak az induló állapot kerül be az eseménynaplóba.
 
 **Hibajegy létrehozójának neve:** a `006_issue_creator.sql` migráció a bejelentkezett létrehozó felhasználónevét rögzíti és a régi hibajegyeket is kiegészíti. A 005 után futtatandó.
