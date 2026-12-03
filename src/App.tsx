@@ -12,7 +12,7 @@ import { isOpen, stageName, recordedEngineHours, validEngineHours, engineKey, ty
 import { backend } from './lib/backend';
 import { archiveRecordCount, downloadHistoryArchive, type ArchiveExport } from './lib/historyArchive';
 import { FREE_DATABASE_LIMIT_BYTES, formatMB, usagePercent, usageLevel, type DatabaseUsage } from './lib/databaseUsage';
-import { visibleIssues, openIssues as listOpenIssues, relevantIssues } from './lib/issueVisibility';
+import { visibleIssues, openIssues as listOpenIssues, relevantIssues, sortIssues } from './lib/issueVisibility';
 import { toLocalDateTimeInput } from './lib/issueDateTime';
 import { progressStages, progressIndex, MAX_ISSUE_COMMENT } from './lib/issueProgress';
 import type { BenchStatus, Department, Issue, IssueActivity, IssueStatus, Priority, Profile, Role, Snapshot } from './lib/types';
@@ -283,7 +283,7 @@ function Issues({ snap, user, mutate, busy, initialNew = false, faultRun, onRetu
   const canEdit = user.role !== 'viewer';
   const [showDeleted, setShowDeleted] = useState(false);
   const activeTickets = visibleIssues(snap.issues);
-  const filtered = (showDeleted && user.role === 'admin' ? snap.issues.filter(i => !!i.deleted_at) : activeTickets).filter(i => (filter === 'all' || i.status === filter) && (departmentFilter === 'all' || (departmentFilter === 'unassigned' ? !i.responsible_department : i.responsible_department === departmentFilter)) && `${i.title} ${i.description} ${departmentLabel(i.responsible_department)}`.toLocaleLowerCase('hu').includes(search.toLocaleLowerCase('hu')));
+  const filtered = sortIssues((showDeleted && user.role === 'admin' ? snap.issues.filter(i => !!i.deleted_at) : activeTickets).filter(i => (filter === 'all' || i.status === filter) && (departmentFilter === 'all' || (departmentFilter === 'unassigned' ? !i.responsible_department : i.responsible_department === departmentFilter)) && `${i.title} ${i.description} ${departmentLabel(i.responsible_department)}`.toLocaleLowerCase('hu').includes(search.toLocaleLowerCase('hu'))));
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!isDepartment(department)) return;
