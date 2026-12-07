@@ -11,7 +11,7 @@ try {
    fs.writeFileSync(path.join(out,name+'.js'),ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText);
  }
  const {DemoWorkflow}=require(path.join(out,'workflowDemo.js'));
- const {previousSetup,createChecklistDraft,draftMatches,batchChecklist,recordedEngineHours,engineHoursDelta}=require(path.join(out,'workflowTypes.js'));
+ const {previousSetup,createChecklistDraft,draftMatches,batchChecklist,recordedEngineHours,engineHoursDelta,documentedRunSeconds,openPause}=require(path.join(out,'workflowTypes.js'));
  const w=new DemoWorkflow();
  const admin={id:'a',username:'dominik',role:'admin',is_active:true}, op={id:'o',username:'operator',role:'operator',is_active:true}, viewer={id:'v',username:'viewer',role:'viewer',is_active:true};
  const users=[admin,op,viewer]; let state='idle'; let n=0;
@@ -38,6 +38,27 @@ try {
  check('pre-check accepts explicit N/A plus checked points',()=>{for(const i of first.pre_items.slice(1))action('tick',{point_id:i.id,checked:true});assert(first.pre_items.slice(1).every(i=>i.checked_by==='o'&&i.checked_at));assert(first.pre_items[0].skipped_at&&!first.pre_items[0].checked_at);action('ready');assert.equal(first.stage,'ready');});
  check('completed pre-check cannot be changed',()=>assert.throws(()=>action('tick',{point_id:first.pre_items[0].id,checked:false})));
  check('start only after ready',()=>{action('start');assert.equal(state,'running');assert.equal(first.stage,'running');assert(first.started_at);});
+ check('fault pauses preserve run and checklist and require confirmation and exact pause ID',()=>{
+   const before=JSON.stringify(first.pre_items),started=first.started_at;
+   assert.throws(()=>action('pause',{},viewer));action('pause');const p=openPause(first);
+   assert.equal(state,'fault');assert.equal(first.stage,'paused');assert(p.id);
+   assert.throws(()=>action('pause'));assert.throws(()=>action('create',{setup}));
+   assert.throws(()=>action('resume',{pause_id:p.id}));assert.throws(()=>action('resume',{pause_id:'wrong',restart_confirmed:true}));
+   assert.throws(()=>action('stop',{fault:true,pause_id:'wrong'}));
+   action('resume',{pause_id:p.id,restart_confirmed:true});assert.equal(state,'running');assert.equal(p.outcome,'resumed');assert(p.ended_at);
+   action('pause');const q=openPause(first);assert.notEqual(q.id,p.id);assert.throws(()=>action('resume',{pause_id:p.id,restart_confirmed:true}));
+   action('resume',{pause_id:q.id,restart_confirmed:true});assert.equal(first.pauses.length,2);
+   assert.equal(first.started_at,started);assert.equal(JSON.stringify(first.pre_items),before);assert.equal(first.stopped_at,null);
+ });
+ check('documented runtime excludes pauses without using engine hours',()=>{
+   assert.equal(documentedRunSeconds({started_at:'2026-01-01T10:00:00Z',stopped_at:'2026-01-01T10:30:00Z',pauses:[{started_at:'2026-01-01T10:05:00Z',ended_at:'2026-01-01T10:10:00Z'},{started_at:'2026-01-01T10:20:00Z',ended_at:'2026-01-01T10:30:00Z'}]}),900);
+ });
+ check('finalizing a paused run requires shutdown checklist',()=>{
+   const other=new DemoWorkflow();let bench='idle';const call=(a,d={})=>other.action(op,users,bench,s=>bench=s,a,other.active()?.id??null,d);
+   call('create',{setup});const r=other.active();const draft=createChecklistDraft(r,'preparing');draft.resolutions=draft.resolutions.map(p=>({...p,outcome:'checked'}));
+   other.submitChecklist(op,users,bench,r.id,'preparing',draft);call('start');call('pause');const p=openPause(r);
+   call('stop',{pause_id:p.id,fault:true});assert.equal(r.stage,'shutdown');assert.equal(r.stop_fault,true);assert.equal(p.outcome,'stopped');assert.equal(bench,'fault');assert(r.post_items.every(p=>!p.checked_at&&!p.skipped_at));assert.throws(()=>call('resume',{pause_id:p.id,restart_confirmed:true}));
+ });
  check('cannot close or cancel running run',()=>{assert.throws(()=>action('close'));assert.throws(()=>action('cancel'));});
  check('stop updates physical state record, opens post checklist',()=>{action('stop');assert.equal(state,'idle');assert.equal(first.stage,'shutdown');assert(first.stopped_at);});
  check('next run and closure blocked until shutdown complete',()=>{assert.throws(()=>action('create',{setup}));assert.throws(()=>action('close'));});
