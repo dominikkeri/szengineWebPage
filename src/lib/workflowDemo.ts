@@ -1,11 +1,11 @@
 import type { BenchStatus, ChecklistKind, Profile } from './types';
 import { workflowSeed } from './workflowSeed';
-import { allResolved, isOpen, validateSetup, validateTemplate, batchChecklist, draftMatches, validateCounterSetup, validateFinalHours, validEngineHours, resolveEngine, type EngineCounter, type EngineMotor, type ChecklistDraft, type ChecklistStage, type Run, type Setup, type TemplatePoint, type WorkflowTemplate } from './workflowTypes';
+import { allResolved, isOpen, openPause, validateSetup, validateTemplate, batchChecklist, draftMatches, validateCounterSetup, validateFinalHours, validEngineHours, resolveEngine, type EngineCounter, type EngineMotor, type ChecklistDraft, type ChecklistStage, type Run, type Setup, type TemplatePoint, type WorkflowTemplate } from './workflowTypes';
 const copy = <T>(x:T):T => JSON.parse(JSON.stringify(x));
 const now = () => new Date().toISOString();
 const id = () => globalThis.crypto?.randomUUID?.() ?? `demo-${Date.now()}-${Math.random()}`;
-export type RunAction = 'create'|'setup'|'tick'|'skip'|'ready'|'start'|'stop'|'close'|'cancel';
-export type ActionData = { setup?: Setup; point_id?: string; checked?: boolean; skipped?: boolean; fault?: boolean };
+export type RunAction = 'create'|'setup'|'tick'|'skip'|'ready'|'start'|'pause'|'resume'|'stop'|'close'|'cancel';
+export type ActionData = { setup?: Setup; point_id?: string; checked?: boolean; skipped?: boolean; fault?: boolean; pause_id?:string; restart_confirmed?:boolean };
 export class DemoWorkflow {
   templates: WorkflowTemplate[] = copy(workflowSeed);
   runs: Run[] = [];
@@ -69,7 +69,7 @@ export class DemoWorkflow {
       validateCounterSetup(setup,this.engineCounters);const engine=resolveEngine(setup,this.engineCounters);Object.assign(setup,{engine_id:engine.motor,engine_name:engine.name});
       const pre=this.templates.find(t=>t.kind==='pre_start')!, post=this.templates.find(t=>t.kind==='shutdown')!;
       const snapshot=(t:WorkflowTemplate)=>t.items.map(i=>({...i,checked_at:null,checked_by:null,checked_name:null,skipped_at:null,skipped_by:null,skipped_name:null}));
-      const r:Run={id:id(),number:++this.runSequence,stage:'preparing',setup,created_at:stamp,created_by:actor.id,created_name:actor.username,pre_revision:pre.revision,post_revision:post.revision,pre_items:snapshot(pre),post_items:snapshot(post),pre_completed_at:null,pre_completed_name:null,started_at:null,started_name:null,stopped_at:null,stopped_name:null,closed_at:null,closed_name:null,stop_fault:false};
+      const r:Run={id:id(),number:++this.runSequence,stage:'preparing',setup,created_at:stamp,created_by:actor.id,created_name:actor.username,pre_revision:pre.revision,post_revision:post.revision,pre_items:snapshot(pre),post_items:snapshot(post),pre_completed_at:null,pre_completed_name:null,started_at:null,started_name:null,stopped_at:null,stopped_name:null,closed_at:null,closed_name:null,stop_fault:false,pauses:[]};
       this.runs.unshift(r); return;
     }
     if(!active || active.id!==runId) throw Error('A járatás már nem aktív.');
@@ -90,7 +90,27 @@ export class DemoWorkflow {
       }
       case 'ready': if(r.stage!=='preparing'||!allResolved(r.pre_items)||status!=='idle') throw Error('Minden indítás előtti pontról nyilatkozni kell.'); r.setup=validateSetup(r.setup,directory); r.stage='ready';r.pre_completed_at=stamp;r.pre_completed_name=actor.username;break;
       case 'start': if(r.stage!=='ready'||status!=='idle'||!allResolved(r.pre_items)) throw Error('Az indítás előtti ellenőrzés nincs lezárva.'); r.setup=validateSetup(r.setup,directory); setStatus('running',`Járatás #${r.number} – ${r.setup.purpose}`.slice(0,500));r.stage='running';r.started_at=stamp;r.started_name=actor.username;break;
-      case 'stop': if(r.stage!=='running') throw Error('Nincs folyamatban járatás.'); setStatus(data.fault?'fault':'idle',`Járatás #${r.number} leállítva – checklist szükséges`); r.stage='shutdown';r.stopped_at=stamp;r.stopped_name=actor.username;r.stop_fault=!!data.fault;break;
+      case 'pause': {
+        if(r.stage!=='running'||status!=='running'||openPause(r))throw Error('Nincs szüneteltethető járatás.');
+        setStatus('fault',`Járatás #${r.number} – hiba miatti szünet`);
+        r.pauses=[...(r.pauses??[]),{id:id(),started_at:stamp,started_by:actor.id,started_name:actor.username,ended_at:null,ended_by:null,ended_name:null,outcome:null}];r.stage='paused';break;
+      }
+      case 'resume': {
+        const p=openPause(r);
+        if(r.stage!=='paused'||status!=='fault'||!p||p.id!==data.pause_id||data.restart_confirmed!==true||!allResolved(r.pre_items))throw Error('A szünet megváltozott vagy az újraindítás nincs megerősítve.');
+        setStatus('running',`Járatás #${r.number} – folytatva`);
+        Object.assign(p,{ended_at:stamp,ended_by:actor.id,ended_name:actor.username,outcome:'resumed'});r.stage='running';break;
+      }
+      case 'stop': {
+        if(r.stage!=='running'&&r.stage!=='paused')throw Error('Nincs folyamatban járatás.');
+        if(data.fault!==undefined&&typeof data.fault!=='boolean')throw Error('Érvénytelen leállási adat.');
+        const paused=r.stage==='paused',p=openPause(r);
+        if(paused?status!=='fault'||!p||p.id!==data.pause_id:status!=='running'||!!p||!!data.pause_id)throw Error('A járatás állapota időközben változott.');
+        const fault=paused||!!data.fault;
+        setStatus(fault?'fault':'idle',`Járatás #${r.number} leállítva – checklist szükséges`);
+        if(p)Object.assign(p,{ended_at:stamp,ended_by:actor.id,ended_name:actor.username,outcome:'stopped'});
+        r.stage='shutdown';r.stopped_at=stamp;r.stopped_name=actor.username;r.stop_fault=fault;break;
+      }
       case 'close': throw Error('A leállítási checklistet a záró üzemórával együtt kell menteni.');
       case 'cancel': if(r.stage!=='preparing'&&r.stage!=='ready') throw Error('Csak az előkészítés szakítható meg.'); r.stage='cancelled';r.closed_at=stamp;r.closed_name=actor.username;break;
     }

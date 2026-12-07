@@ -29,9 +29,10 @@ function flat(x:unknown,prefix='',out:Row={}):Row {
 }
 export function archiveSheets(backup:ArchiveExport):Sheet[]{
   const a=backup.data;
-  const runs:Row[]=[],points:Row[]=[],templates:Row[]=[],templatePoints:Row[]=[];
+  const runs:Row[]=[],points:Row[]=[],pauses:Row[]=[],templates:Row[]=[],templatePoints:Row[]=[];
   for(const entry of a.workflow_runs){
-    const {pre_items,post_items,...run}=obj(entry);
+    const {pre_items,post_items,pauses:runPauses,...run}=obj(entry);
+    if(Array.isArray(runPauses))runPauses.forEach((p,i)=>pauses.push({...flat(p),run_id:String(run.id??''),run_number:Number(run.number),position:i+1}));
     runs.push(flat(run));
     for(const [stage,items] of [['pre_start',pre_items],['shutdown',post_items]] as const){
       if(Array.isArray(items))items.forEach((p,i)=>points.push({...flat(p),run_id:String(run.id??''),run_number:Number(run.number),checklist:stage,position:i+1}));
@@ -46,7 +47,7 @@ export function archiveSheets(backup:ArchiveExport):Sheet[]{
   return [
     {name:'Mentés adatai',rows:[{exported_at:backup.exported_at,format_version:a.format_version,fingerprint:backup.fingerprint.length<=32767?backup.fingerprint:'Demó mentés'}]},
     sheet('Hibajegyek',a.issues),sheet('Kommentek és események',a.issue_activity),
-    {name:'Járatások',rows:runs},{name:'Checklist eredmények',rows:points},
+    {name:'Járatások',rows:runs},{name:'Checklist eredmények',rows:points},{name:'Járatási szünetek',rows:pauses},
     sheet('Üzemóra előzmények',a.engine_hour_events),sheet('Motorok',a.engine_counters),
     sheet('Fékpad állapotnapló',a.status_events),sheet('Régi járatások',a.bench_runs),
     sheet('Régi checklistek',a.checklist_runs),sheet('Régi checklist eredmények',a.checklist_run_items),

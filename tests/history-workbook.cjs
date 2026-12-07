@@ -8,7 +8,10 @@ new Function('exports','module',ts.transpileModule(fs.readFileSync(path.join(__d
 const {archiveSheets,makeHistoryWorkbook}=mod.exports;
 const data={format_version:1,issues:[{id:'i',description:'=1+1 & árvíz'}],issue_activity:[{issue_id:'i',body:'Megjegyzés'}],workflow_runs:[{id:'r',number:7,setup:{motor:'GEN1',engine_name:'Padi motor',initial_hours:6},final_hours:6.25,pre_items:[{id:'p',checked_at:'date'}],post_items:[{id:'s',skipped_at:'date'}]}],engine_hour_events:[],bench_runs:[],checklist_runs:[],checklist_run_items:[],status_events:[],engine_counters:[],checklist_items:[],workflow_templates:[]};
 const backup={fingerprint:'abc',exported_at:'2026-11-30T00:00:00Z',data};
+data.workflow_runs[0].pauses=[{id:'pause-1',started_at:'2026-11-30T00:00:00Z',ended_at:'2026-11-30T00:05:00Z',outcome:'resumed'}];
 const sheets=archiveSheets(backup);
+assert.equal(sheets.find(s=>s.name==='Járatási szünetek').rows[0].id,'pause-1');
+assert.equal(sheets.find(s=>s.name==='Járatási szünetek').rows[0].run_id,'r');
 assert.equal(sheets.find(s=>s.name==='Járatások').rows[0]['setup.engine_name'],'Padi motor');
 assert.equal(sheets.find(s=>s.name==='Checklist eredmények').rows.length,2);
 assert.equal(sheets.find(s=>s.name==='Checklist eredmények').rows[1].run_id,'r');
