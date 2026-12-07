@@ -21,7 +21,7 @@ import type { BenchStatus, Department, Issue, IssueActivity, IssueStatus, Priori
 import { departments, departmentLabel, departmentName, isDepartment, issueName, priorityName, roleName, statusName } from './lib/types';
 
 type Tab = 'dashboard' | 'issues' | 'checklists' | 'runs' | 'members';
-type Navigate = (tab: Tab, options?: { newIssue?: boolean; faultRun?: Run }) => void;
+type Navigate = (tab: Tab, options?: { newIssue?: boolean; faultRun?: Run; faultPauseId?:string }) => void;
 const statuses: BenchStatus[] = ['idle', 'maintenance', 'fault'];
 const issueStatuses: IssueStatus[] = ['active', 'in_progress', 'done'];
 const statusClass = (s: BenchStatus) => `status-${s}`;
@@ -248,7 +248,7 @@ function Dashboard({ snap, user, tick, mutate, navigate, busy }: { snap: Snapsho
     <div className="page-heading"><div><p className="eyebrow">POWERTRAIN / TESTBENCH</p><h1>Fékpad áttekintés</h1><p className="page-sub">A mérőrendszer aktuális állapota és legfontosabb információi.</p></div><Chip color={backend.demoMode ? 'amber' : 'green'}><Radio size={13}/>{backend.demoMode ? 'DEMÓ ADATOK' : 'ÉLŐ ADATKAPCSOLAT'}</Chip></div>
     <Card className={`hero-status ${statusClass(snap.state.status)}`}>
       <div className="hero-upper"><div className="hero-label"><Activity size={17}/> FÉKPAD ÜZEMI ÁLLAPOT</div><span className="hero-timestamp"><Clock3 size={15}/> Utolsó frissítés: {dateString(snap.state.updated_at)}</span></div>
-      <div className="hero-center"><div className="pulse-ring"><Power size={47}/></div><div><p className="state-overline">AKTUÁLIS ÁLLAPOT</p><h2>{statusName[snap.state.status]}</h2><p>{snap.state.note || 'Nincs hozzáadott megjegyzés az aktuális állapothoz.'}</p></div></div>
+      <div className="hero-center"><div className="pulse-ring"><Power size={47}/></div><div><p className="state-overline">AKTUÁLIS ÁLLAPOT</p><h2>{activeRun?.stage==='paused'?'Hiba miatti szünet':statusName[snap.state.status]}</h2><p>{snap.state.note || 'Nincs hozzáadott megjegyzés az aktuális állapothoz.'}</p></div></div>
     </Card>
     <div className="stat-grid">
       <Card className="stat-card"><div className="stat-head"><span>LEGUTÓBBI JÁRATÁS ÓTA</span><div className="stat-icon stat-red"><Clock3 size={20}/></div></div><strong className="stat-value elapsed">{relativeTime(snap.state.last_run_at, tick)}</strong><small>{snap.state.last_run_at ? `Utolsó leállítás: ${dateString(snap.state.last_run_at)}` : 'Nincs még rögzített leállítás'}</small></Card>
@@ -272,9 +272,9 @@ function Dashboard({ snap, user, tick, mutate, navigate, busy }: { snap: Snapsho
   </>;
 }
 
-function Issues({ snap, user, mutate, busy, initialNew = false, faultRun, onReturn, selectedIssue }: { selectedIssue?:string|null; snap: Snapshot; user: Profile; initialNew?: boolean; faultRun?: Run; onReturn: () => void; mutate: (fn: () => Promise<unknown>) => Promise<boolean>; busy: boolean }) {
+function Issues({ snap, user, mutate, busy, initialNew = false, faultRun, faultPauseId, onReturn, selectedIssue }: { selectedIssue?:string|null; snap: Snapshot; user: Profile; initialNew?: boolean; faultRun?: Run; faultPauseId?:string; onReturn: () => void; mutate: (fn: () => Promise<unknown>) => Promise<boolean>; busy: boolean }) {
   const [newOpen, setNewOpen] = useState(initialNew && user.role !== 'viewer');
-  const [title, setTitle] = useState(faultRun ? `Járatás #${faultRun.number} – hiba miatti leállítás` : '');
+  const [title, setTitle] = useState(faultRun ? `Járatás #${faultRun.number} – ${faultPauseId?'hiba miatti szünet':'hiba miatti leállítás'}` : '');
   const [description, setDescription] = useState(faultRun ? `Járatás #${faultRun.number}\nCél: ${faultRun.setup.purpose}\nHiba leírása: ` : '');
   const [priority, setPriority] = useState<Priority>(faultRun ? 'high' : 'medium');
   const [department, setDepartment] = useState<Department | ''>('');
@@ -289,12 +289,12 @@ function Issues({ snap, user, mutate, busy, initialNew = false, faultRun, onRetu
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!isDepartment(department)) return;
-    const ok = await mutate(() => backend.addIssue({ title: title.trim(), description: description.trim(), priority, responsible_department: department, estimated_fix_at: estimate ? new Date(estimate).toISOString() : null, ...(faultRun ? {workflow_run_id:faultRun.id} : {}) }, user));
+    const ok = await mutate(() => backend.addIssue({ title: title.trim(), description: description.trim(), priority, responsible_department: department, estimated_fix_at: estimate ? new Date(estimate).toISOString() : null, ...(faultRun ? {workflow_run_id:faultRun.id,...(faultPauseId?{workflow_pause_id:faultPauseId}:{})} : {}) }, user));
     if (ok) { if(faultRun){onReturn();return;} setNewOpen(false); setTitle(''); setDescription(''); setEstimate(''); setDepartment(''); }
   };
   return <>
     <div className="page-heading"><div><p className="eyebrow">DOKUMENTÁCIÓ / HIBAKÖVETÉS</p><h1>Hibajegyek</h1><p className="page-sub">Rögzítsd, kövesd és zárd le a fékpad hibáit.</p></div>{canEdit && <button className="button primary" onClick={() => setNewOpen(!newOpen)}><Plus size={18}/> Új hiba felvétele</button>}</div>
-    {faultRun&&<div className="wf-notice"><AlertTriangle size={18}/><span>Járatás #{faultRun.number} – a hibajegy ehhez a járatáshoz lesz kapcsolva. Mentés után visszatérsz a járatáshoz.</span><button className="button secondary" onClick={onReturn}>Vissza a checklisthez</button></div>}
+    {faultRun&&<div className="wf-notice"><AlertTriangle size={18}/><span>Járatás #{faultRun.number} – a hibajegy {faultPauseId?'ehhez a szünethez':'ehhez a járatáshoz'} lesz kapcsolva. Mentés után visszatérsz a járatáshoz.</span><button className="button secondary" onClick={onReturn}>Vissza a checklisthez</button></div>}
     {newOpen && <Card className="form-panel"><SectionTitle icon={<Plus size={19}/>} title="Új hibajegy létrehozása" action={<button className="icon-btn" onClick={() => setNewOpen(false)}><X size={19}/></button>}/><form onSubmit={submit} className="issue-form"><div className="form-field wide"><label>Hiba megnevezése</label><input required minLength={3} maxLength={150} value={title} onChange={e => setTitle(e.target.value)} placeholder="Pl. nyomásszenzor hibás jel"/></div><div className="form-field wide"><label>Leírás</label><textarea rows={3} maxLength={4000} value={description} onChange={e => setDescription(e.target.value)} placeholder="Mi történt, milyen körülmények között?"/></div><div className="form-field"><label>Prioritás</label><select value={priority} onChange={e => setPriority(e.target.value as Priority)}><option value="low">Alacsony</option><option value="medium">Közepes</option><option value="high">Magas</option></select></div><div className="form-field"><label htmlFor="issue-department">Felelős részleg *</label><select id="issue-department" required value={department} onChange={e => setDepartment(e.target.value as Department | '')}><option value="">Válassz részleget...</option><DepartmentOptions/></select></div><div className="form-field"><label>Tervezett megoldási idő (opcionális)</label><input type="datetime-local" value={estimate} onChange={e => setEstimate(e.target.value)}/></div><button className="button primary" disabled={busy || !isDepartment(department)} type="submit"><Check size={17}/> Hiba rögzítése</button></form></Card>}
     <Card className="list-panel"><div className="filter-bar"><div className="search-box"><Search size={18}/><input placeholder="Keresés a hibák között..." value={search} onChange={e => setSearch(e.target.value)}/></div><div className="filter-select"><SlidersHorizontal size={17}/><select value={filter} onChange={e => setFilter(e.target.value as typeof filter)}><option value="all">Minden állapot</option>{issueStatuses.map(s => <option key={s} value={s}>{issueName[s]}</option>)}</select><ChevronDown size={14}/></div><div className="filter-select"><select aria-label="Szűrés felelős részleg szerint" value={departmentFilter} onChange={e => setDepartmentFilter(e.target.value as typeof departmentFilter)}><option value="all">Minden részleg</option><DepartmentOptions/><option value="unassigned">Nincs hozzárendelve</option></select><ChevronDown size={14}/></div></div>{user.role === 'admin' && <div className="issue-deleted-filter"><label><input type="checkbox" checked={showDeleted} onChange={e => setShowDeleted(e.target.checked)}/> Törölt hibajegyek megjelenítése</label></div>}
       <div className="issues-list">{filtered.length ? filtered.map(issue => <IssueRow key={issue.id} initialExpanded={issue.id===selectedIssue} issue={issue} activity={snap.issueActivity.filter(e => e.issue_id === issue.id)} creatorName={issue.created_name ?? snap.members.find(p => p.id === issue.created_by)?.username ?? snap.directory.find(p => p.id === issue.created_by)?.username ?? (issue.created_by === user.id ? user.username : undefined)} deletedByName={snap.members.find(p => p.id === issue.deleted_by)?.username ?? snap.directory.find(p => p.id === issue.deleted_by)?.username} runNumber={snap.workflowRuns.find(r => r.id === issue.workflow_run_id)?.number} canEdit={canEdit && !issue.deleted_at} canDelete={user.role === 'admin' && !issue.deleted_at} busy={busy} mutate={mutate}/>) : <div className="empty padded">A szűrésnek megfelelő hibajegy nem található.</div>}</div>
@@ -477,11 +477,12 @@ export default function App() {
   const [pushOpen,setPushOpen]=useState(false);
   const [initialNew, setInitialNew] = useState(false);
   const [faultRun,setFaultRun]=useState<Run|undefined>(undefined);
+  const [faultPauseId,setFaultPauseId]=useState<string|undefined>(undefined);
   const navigate: Navigate = (next, options) => {
     setSelectedIssue(null);setPushOpen(false);
     if(location.search)window.history.replaceState(null,'',location.pathname+location.hash);
     setInitialNew(!!options?.newIssue);
-    setFaultRun(options?.faultRun);
+    setFaultRun(options?.faultRun);setFaultPauseId(options?.faultPauseId);
     setTab(next);
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
@@ -532,9 +533,9 @@ export default function App() {
     {error && <div className="global-error" role="alert"><AlertTriangle size={17}/><span>{error}</span><button onClick={() => setError('')} aria-label="Hibaüzenet bezárása"><X size={17}/></button></div>}
     {!snap ? <div className="content-loading"><RefreshCw size={23} className="spin"/> Adatok betöltése...</div> : <>
       {tab === 'dashboard' && <Dashboard snap={snap} user={user} tick={tick} mutate={mutate} navigate={navigate} busy={busy}/>}
-      {tab === 'issues' && <Issues key={faultRun?.id??selectedIssue??"general"} selectedIssue={selectedIssue} initialNew={initialNew} faultRun={faultRun} onReturn={()=>navigate(snap.workflowRuns.some(r=>r.id===faultRun?.id&&isOpen(r))?'checklists':'runs')} snap={snap} user={user} mutate={mutate} busy={busy}/>}
-      {tab === 'checklists' && <Workflow onFaultIssue={r=>navigate('issues',{newIssue:true,faultRun:r})} snap={snap} user={user} mutate={mutate} busy={busy}/>}
-      {tab === 'runs' && <RunHistory snap={snap} onActive={()=>navigate('checklists')} onFaultIssue={user.role!=='viewer'?r=>navigate('issues',{newIssue:true,faultRun:r}):undefined}/>}
+      {tab === 'issues' && <Issues key={faultPauseId??faultRun?.id??selectedIssue??"general"} selectedIssue={selectedIssue} initialNew={initialNew} faultRun={faultRun} faultPauseId={faultPauseId} onReturn={()=>navigate(snap.workflowRuns.some(r=>r.id===faultRun?.id&&isOpen(r))?'checklists':'runs')} snap={snap} user={user} mutate={mutate} busy={busy}/>}
+      {tab === 'checklists' && <Workflow onFaultIssue={(r,pauseId)=>navigate('issues',{newIssue:true,faultRun:r,faultPauseId:pauseId})} snap={snap} user={user} mutate={mutate} busy={busy}/>}
+      {tab === 'runs' && <RunHistory snap={snap} onActive={()=>navigate('checklists')} onFaultIssue={user.role!=='viewer'?(r,pauseId)=>navigate('issues',{newIssue:true,faultRun:r,faultPauseId:pauseId}):undefined}/>}
       {tab === 'members' && user.role === 'admin' && <><Members snap={snap} user={user} mutate={mutate} busy={busy}/><EngineAdmin snap={snap} mutate={mutate} busy={busy}/><DatabaseAdmin snap={snap} mutate={mutate} busy={busy}/><ChecklistAdmin snap={snap} user={user} mutate={mutate} busy={busy}/></>}
       <footer className="content-footer"><span>SZENGINE / TESTBENCH MANAGEMENT SYSTEM</span><span>V 0.5.0 · {backend.demoMode ? 'PREVIEW MODE' : 'SUPABASE CONNECTED'}</span></footer>
     </>}

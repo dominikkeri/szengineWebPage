@@ -133,11 +133,11 @@ export const backend = {
     const { error } = await supabase!.rpc('set_bench_status', { new_status: status, new_note: note });
     if (error) err(error.message);
   },
-  async addIssue(input: Pick<Issue, 'title' | 'description' | 'priority' | 'estimated_fix_at' | 'workflow_run_id'> & { responsible_department: Department }, profile: Profile) {
+  async addIssue(input: Pick<Issue, 'title' | 'description' | 'priority' | 'estimated_fix_at' | 'workflow_run_id' | 'workflow_pause_id'> & { responsible_department: Department }, profile: Profile) {
     if (!isDepartment(input.responsible_department)) return err('Válassz felelős részleget.');
     if (demoMode) {
       if (!demoUser || !demoUser.is_active || demoUser.role === 'viewer' || demoUser.id !== profile.id) return err('Nincs operátori jogosultság.');
-      if (input.workflow_run_id && !workflow.runs.some(r=>r.id===input.workflow_run_id && r.stop_fault)) return err('A hiba miatti leállítás nem található.');
+      if (input.workflow_pause_id ? !workflow.runs.some(r=>r.id===input.workflow_run_id && (r.pauses??[]).some(p=>p.id===input.workflow_pause_id)) : input.workflow_run_id && !workflow.runs.some(r=>r.id===input.workflow_run_id && r.stop_fault)) return err('A kapcsolódó szünet vagy hiba miatti leállítás nem található.');
       const issue: Issue = { id: id(), ...input, status: 'active', created_by: demoUser.id, created_name: demoUser.username, created_at: now(), updated_at: now() };
       demo.issues.unshift(issue); demo.issueActivity.push(demoCreated(issue));
       emit(); return;

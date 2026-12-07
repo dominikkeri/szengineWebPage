@@ -33,8 +33,8 @@ export function validateCounterSetup(setup:Setup,counters:readonly EngineCounter
   const saved=resolveEngine(setup,counters).hours;
   if(saved!=null&&setup.initial_hours!==saved)throw Error('A kezdő üzemóra eltér a motor számlálójától. Frissítsd a setupot.');
 }
-export type WorkflowStage = 'preparing' | 'ready' | 'running' | 'shutdown' | 'completed' | 'cancelled';
-export const stageName: Record<WorkflowStage,string> = { preparing:'Indítás előtti ellenőrzés', ready:'Indításra előkészítve', running:'Járatás folyamatban', shutdown:'Leállítási ellenőrzés', completed:'Lezárva', cancelled:'Megszakított előkészítés' };
+export type WorkflowStage = 'preparing' | 'ready' | 'running' | 'paused' | 'shutdown' | 'completed' | 'cancelled';
+export const stageName: Record<WorkflowStage,string> = { preparing:'Indítás előtti ellenőrzés', ready:'Indításra előkészítve', running:'Járatás folyamatban', paused:'Hiba miatti szünet', shutdown:'Leállítási ellenőrzés', completed:'Lezárva', cancelled:'Megszakított előkészítés' };
 export type TemplatePoint = { id: string; group: string; title: string };
 export type WorkflowTemplate = { kind: ChecklistKind; revision: number; items: TemplatePoint[] };
 export type PointResult = TemplatePoint & { checked_at: string | null; checked_by: string | null; checked_name: string | null; skipped_at?: string | null; skipped_by?: string | null; skipped_name?: string | null };
@@ -76,7 +76,8 @@ export function batchChecklist(items: PointResult[], resolutions: ChecklistResol
   });
 }
 export type DirectoryMember = { id: string; username: string };
-export type Run = { id: string; number: number; stage: WorkflowStage; setup: SavedSetup; created_at: string; created_by: string; created_name: string; pre_revision: number; post_revision: number; pre_items: PointResult[]; post_items: PointResult[]; pre_completed_at: string | null; pre_completed_name: string | null; started_at: string | null; started_name: string | null; stopped_at: string | null; stopped_name: string | null; closed_at: string | null; closed_name: string | null; stop_fault: boolean; final_hours?: number | null; };
+export type FaultPause = { id:string; started_at:string; started_by:string; started_name:string; ended_at:string|null; ended_by:string|null; ended_name:string|null; outcome:'resumed'|'stopped'|null };
+export type Run = { pauses?:FaultPause[]; id: string; number: number; stage: WorkflowStage; setup: SavedSetup; created_at: string; created_by: string; created_name: string; pre_revision: number; post_revision: number; pre_items: PointResult[]; post_items: PointResult[]; pre_completed_at: string | null; pre_completed_name: string | null; started_at: string | null; started_name: string | null; stopped_at: string | null; stopped_name: string | null; closed_at: string | null; closed_name: string | null; stop_fault: boolean; final_hours?: number | null; };
 // Reuse configuration, never the previous run's attestations or live readings.
 export function previousSetup(runs: readonly Run[], user: DirectoryMember): { setup: Setup; source: Run | undefined } {
   const setup: Setup = { motor:'',intake:'',exhaust:'',muffler:'',cam:'',map:'',purpose:'',attendees:user.username,initial_hours:null,responsible_id:user.id };
@@ -91,6 +92,15 @@ export function previousSetup(runs: readonly Run[], user: DirectoryMember): { se
     setup.engine_id = engineKey(source.setup);
   }
   return { setup, source };
+}
+export const openPause = (r:Run) => (r.pauses??[]).find(p=>p.ended_at===null);
+// Documented elapsed time only; never used for the engine meter.
+export function documentedRunSeconds(r:Run):number|null {
+  if(!r.started_at||!r.stopped_at)return null;
+  const start=Date.parse(r.started_at),end=Date.parse(r.stopped_at);
+  if(!Number.isFinite(start)||!Number.isFinite(end))return null;
+  const paused=(r.pauses??[]).reduce((sum,p)=>sum+Math.max(0,Math.min(end,Date.parse(p.ended_at??r.stopped_at!))-Math.max(start,Date.parse(p.started_at))),0);
+  return Math.max(0,Math.round((end-start-paused)/1000));
 }
 export const isOpen = (r: Run) => r.stage !== 'completed' && r.stage !== 'cancelled';
 export const allResolved = (items: PointResult[]) => items.length > 0 && items.every(i => !!i.checked_at !== !!i.skipped_at);

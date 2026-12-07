@@ -31,6 +31,7 @@ export interface BenchState {
 export interface Issue {
   id: string;
   workflow_run_id?: string | null;
+  workflow_pause_id?: string | null;
   responsible_department: Department | null;
   deleted_at?: string | null;
   deleted_by?: string | null;
