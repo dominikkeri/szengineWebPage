@@ -1051,3 +1051,5 @@ body {
 @media(max-width:380px){.topbar-right .top-refresh,.topbar-right .mobile-logout,.topbar-right .top-push{width:34px;}.mobile-brand .brand-sub{letter-spacing:1px;}.mobile-brand .brand-word,.mobile-brand .brand-word span{font-size:17px;}}
 
 .issue-detail-card [id^='issue-detail-']{scroll-margin-top:110px;}
+
+.wf-stage.wf-paused,.wf-pause-button{background:#fff0d6;color:#87520b;border:1px solid #e8c78f;}.wf-paused-panel{border-color:#e8c78f;}.wf-paused-panel h2{display:flex;align-items:center;gap:8px;}.wf-timeline .wf-event-pause>span{background:#fff0d6;color:#87520b;}.wf-event-body{min-width:0;flex:1;overflow-wrap:anywhere;}.wf-pause-issues,.wf-pause-linked{display:grid;gap:8px;margin-top:8px;}.wf-pause-issues .button{justify-self:start;}.wf-restart-check{display:flex;align-items:center;gap:10px;padding:12px;background:#f7f8fa;border-radius:8px;margin-top:16px;}.wf-restart-check input{flex:none;width:20px;height:20px;accent-color:#b30b12;}
