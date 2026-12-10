@@ -48,7 +48,7 @@ export function archiveSheets(backup:ArchiveExport):Sheet[]{
     {name:'Mentés adatai',rows:[{exported_at:backup.exported_at,format_version:a.format_version,fingerprint:backup.fingerprint.length<=32767?backup.fingerprint:'Demó mentés'}]},
     sheet('Hibajegyek',a.issues),sheet('Kommentek és események',a.issue_activity),
     {name:'Járatások',rows:runs},{name:'Checklist eredmények',rows:points},{name:'Járatási szünetek',rows:pauses},
-    sheet('Üzemóra előzmények',a.engine_hour_events),sheet('Motorok',a.engine_counters),
+    sheet('Üzemóra előzmények',a.engine_hour_events),sheet('Motorlog',a.motor_log??[]),sheet('Motorok',a.engine_counters),
     sheet('Fékpad állapotnapló',a.status_events),sheet('Régi járatások',a.bench_runs),
     sheet('Régi checklistek',a.checklist_runs),sheet('Régi checklist eredmények',a.checklist_run_items),
     sheet('Régi checklist pontok',a.checklist_items),

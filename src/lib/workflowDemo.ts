@@ -1,6 +1,6 @@
 import type { BenchStatus, ChecklistKind, Profile } from './types';
 import { workflowSeed } from './workflowSeed';
-import { allResolved, isOpen, openPause, validateSetup, validateTemplate, batchChecklist, draftMatches, validateCounterSetup, validateFinalHours, validEngineHours, resolveEngine, type EngineCounter, type EngineMotor, type ChecklistDraft, type ChecklistStage, type Run, type Setup, type TemplatePoint, type WorkflowTemplate } from './workflowTypes';
+import { allResolved, isOpen, openPause, validateSetup, validateTemplate, batchChecklist, draftMatches, validateCounterSetup, validateFinalHours, validTenthHours, canCorrectEngine, motorLogKinds, type MotorLogKind, type MotorLogEntry, resolveEngine, type EngineCounter, type EngineMotor, type ChecklistDraft, type ChecklistStage, type Run, type Setup, type TemplatePoint, type WorkflowTemplate } from './workflowTypes';
 const copy = <T>(x:T):T => JSON.parse(JSON.stringify(x));
 const now = () => new Date().toISOString();
 const id = () => globalThis.crypto?.randomUUID?.() ?? `demo-${Date.now()}-${Math.random()}`;
@@ -10,6 +10,13 @@ export class DemoWorkflow {
   templates: WorkflowTemplate[] = copy(workflowSeed);
   runs: Run[] = [];
   private runSequence=0;
+  motorLog:MotorLogEntry[]=[];
+  addMotorLog(actor:Profile,motor:string,hours:number,kind:MotorLogKind,description:string){
+    const c=this.engineCounters.find(c=>c.motor===motor&&c.is_active);
+    if(!actor.is_active||actor.role==='viewer')throw Error('Nincs operátori jogosultság.');
+    if(!c||!validTenthHours(hours)||!motorLogKinds.includes(kind)||!description.trim()||description.trim().length>4000)throw Error('Érvénytelen motorlog adat.');
+    this.motorLog.unshift({id:id(),motor,engine_name:c.name,hours,kind,description:description.trim(),actor_id:actor.id,actor_name:actor.username,created_at:now()});
+  }
   engineCounters: EngineCounter[] = ['OEM','GEN1'].map(motor=>({motor,name:'Korábbi '+motor+' motor',is_active:true,hours:null,updated_at:null,updated_name:null}));
   manageEngine(actor:Profile,action:'create'|'archive'|'restore'|'delete',engineId:string|null,name:string) {
     if(!actor.is_active||actor.role!=='admin')throw Error('Csak adminisztrátori jogosultsággal módosítható.');
@@ -28,11 +35,15 @@ export class DemoWorkflow {
   }
   correctEngineHours(actor:Profile, motor:EngineMotor, expected:number|null, hours:number, reason:string) {
     if(!actor.is_active||actor.role!=='admin')throw Error('Csak adminisztrátori jogosultsággal módosítható.');
-    if(this.active())throw Error('Aktív járatás közben nem módosítható.');
+    const r=this.active();
+    if(!canCorrectEngine(motor,r))throw Error('A motor aktív járatása miatt nem módosítható.');
     const c=this.engineCounters.find(c=>c.motor===motor);
-    if(!c||!c.is_active||!validEngineHours(hours)||!reason.trim()||reason.length>500)throw Error('Érvénytelen üzemóra vagy indoklás.');
+    if(!c||!c.is_active||!validTenthHours(hours)||!reason.trim()||reason.length>500)throw Error('Érvénytelen üzemóra vagy indoklás.');
     if(c.hours!==expected)throw Error('A számláló időközben változott.');
-    Object.assign(c,{hours,updated_at:now(),updated_name:actor.username});
+    const stamp=now();
+    Object.assign(c,{hours,updated_at:stamp,updated_name:actor.username});
+    if(r?.stage==='preparing'&& (r.setup.engine_id??r.setup.motor)===motor)r.setup={...r.setup,initial_hours:hours};
+    this.motorLog.unshift({id:id(),motor,engine_name:c.name,hours,kind:'manual_hours',description:reason.trim(),actor_id:actor.id,actor_name:actor.username,created_at:stamp,old_hours:expected});
   }
   active() { return this.runs.find(isOpen); }
   submitChecklist(actor:Profile, members:Profile[], bench:BenchStatus, runId:string, stage:ChecklistStage, draft:ChecklistDraft, finalHours:number|null=null) {
@@ -50,6 +61,7 @@ export class DemoWorkflow {
       const final=validateFinalHours(r.setup.initial_hours,finalHours);
       const c=resolveEngine(r.setup,this.engineCounters);
       Object.assign(r,{post_items:items,stage:'completed',final_hours:final,closed_at:stamp,closed_name:actor.username});
+      this.motorLog.unshift({id:id(),motor:c.motor,engine_name:c.name,hours:final,kind:'run_hours',description:'Leállítási checklist',actor_id:actor.id,actor_name:actor.username,created_at:stamp,old_hours:c.hours,run_id:r.id});
       Object.assign(c,{hours:final,updated_at:stamp,updated_name:actor.username});
     }
   }

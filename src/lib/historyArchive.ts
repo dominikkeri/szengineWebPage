@@ -6,6 +6,7 @@ export type HistoryArchive = {
   issue_activity: unknown[];
   workflow_runs: unknown[];
   engine_hour_events: unknown[];
+  motor_log?: unknown[];
   bench_runs: unknown[];
   checklist_runs: unknown[];
   checklist_run_items: unknown[];

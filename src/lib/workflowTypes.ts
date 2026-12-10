@@ -9,6 +9,10 @@ export type SavedSetup = Setup & { responsible_name: string; engine_name?: strin
 // The existing database key "motor" now identifies an individual engine.
 export type EngineMotor = string;
 export type EngineCounter = { motor:EngineMotor; name:string; is_active:boolean; hours:number|null; updated_at:string|null; updated_name:string|null };
+export const motorLogKinds = ['modification','maintenance','replacement','fault','overhaul','inspection','other'] as const;
+export type MotorLogKind = typeof motorLogKinds[number];
+export const motorLogLabels:Record<MotorLogKind|'manual_hours'|'run_hours',string> = {modification:'Módosítás',maintenance:'Karbantartás',replacement:'Alkatrészcsere',fault:'Meghibásodás',overhaul:'Felújítás',inspection:'Ellenőrzés',other:'Egyéb',manual_hours:'Üzemóra-korrekció',run_hours:'Járatás lezárása'};
+export type MotorLogEntry={id:string;motor:string;engine_name:string;hours:number;kind:MotorLogKind|'manual_hours'|'run_hours';description:string;actor_id:string;actor_name:string;created_at:string;old_hours?:number|null;run_id?:string|null};
 export const engineKey = (s:Setup):string => s.engine_id ?? s.motor;
 export const engineLabel = (s:SavedSetup):string => s.engine_name ?? ('Korábbi '+s.motor+' motor');
 export function resolveEngine(setup:Setup,counters:readonly EngineCounter[]):EngineCounter {
@@ -17,8 +21,12 @@ export function resolveEngine(setup:Setup,counters:readonly EngineCounter[]):Eng
   return c;
 }
 export const validEngineHours = (v:unknown):v is number => typeof v==='number' && Number.isFinite(v) && v>=0 && v<=10000000;
+export const validTenthHours = (v:unknown):v is number => validEngineHours(v)&&Math.abs(v*10-Math.round(v*10))<1e-7;
+export function parseEngineHours(text:string):number|null {const clean=text.trim();if(!/^\d+(?:[.,]\d)?$/.test(clean))return null;const n=Number(clean.replace(',','.'));return validTenthHours(n)?n:null;}
+export function formatEngineHours(v:number|null|undefined):string {return v==null?'—':v.toLocaleString('hu-HU',{minimumFractionDigits:1,maximumFractionDigits:1});}
+export function canCorrectEngine(motor:string,r:Run|undefined):boolean {return !r||r.stage==='preparing'||engineKey(r.setup)!==motor;}
 export function validateFinalHours(initial:number|null, final:unknown): number {
-  if(!validEngineHours(initial)||!validEngineHours(final)||final<initial) throw Error('A záró üzemóra nem lehet kisebb a kezdő üzemóránál.');
+  if(!validEngineHours(initial)||!validTenthHours(final)||final<initial) throw Error('A záró üzemóra nem lehet kisebb a kezdő üzemóránál.');
   return final;
 }
 // Operating hours come exclusively from confirmed meter readings, never timestamps.
@@ -31,6 +39,7 @@ export function engineHoursDelta(initial:number|null, final:number|null|undefine
 }
 export function validateCounterSetup(setup:Setup,counters:readonly EngineCounter[]):void {
   const saved=resolveEngine(setup,counters).hours;
+  if(saved==null&&!validTenthHours(setup.initial_hours))throw Error('A kezdő üzemóra 0,1 óra pontosságú legyen.');
   if(saved!=null&&setup.initial_hours!==saved)throw Error('A kezdő üzemóra eltér a motor számlálójától. Frissítsd a setupot.');
 }
 export type WorkflowStage = 'preparing' | 'ready' | 'running' | 'paused' | 'shutdown' | 'completed' | 'cancelled';
