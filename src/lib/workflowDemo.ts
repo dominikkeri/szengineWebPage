@@ -1,6 +1,6 @@
 import type { BenchStatus, ChecklistKind, Profile } from './types';
 import { workflowSeed } from './workflowSeed';
-import { allResolved, isOpen, openPause, validateSetup, validateTemplate, batchChecklist, draftMatches, validateCounterSetup, validateFinalHours, validEngineHours, validTenthHours, canCorrectEngine, motorLogKinds, type MotorLogKind, type MotorLogEntry, resolveEngine, type EngineCounter, type EngineMotor, type ChecklistDraft, type ChecklistStage, type Run, type Setup, type TemplatePoint, type WorkflowTemplate } from './workflowTypes';
+import { allResolved, isOpen, openPause, validateSetup, validateTemplate, batchChecklist, draftMatches, validateCounterSetup, validateFinalHours, validTenthHours, canCorrectEngine, motorLogKinds, type MotorLogKind, type MotorLogEntry, resolveEngine, type EngineCounter, type EngineMotor, type ChecklistDraft, type ChecklistStage, type Run, type Setup, type TemplatePoint, type WorkflowTemplate } from './workflowTypes';
 const copy = <T>(x:T):T => JSON.parse(JSON.stringify(x));
 const now = () => new Date().toISOString();
 const id = () => globalThis.crypto?.randomUUID?.() ?? `demo-${Date.now()}-${Math.random()}`;

@@ -11,7 +11,7 @@ try {
    fs.writeFileSync(path.join(out,name+'.js'),ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText);
  }
  const {DemoWorkflow}=require(path.join(out,'workflowDemo.js'));
- const {previousSetup,createChecklistDraft,draftMatches,batchChecklist,recordedEngineHours,engineHoursDelta,documentedRunSeconds,openPause}=require(path.join(out,'workflowTypes.js'));
+ const {previousSetup,createChecklistDraft,draftMatches,batchChecklist,recordedEngineHours,engineHoursDelta,documentedRunSeconds,openPause,parseEngineHours,validTenthHours}=require(path.join(out,'workflowTypes.js'));
  const w=new DemoWorkflow();
  const admin={id:'a',username:'dominik',role:'admin',is_active:true}, op={id:'o',username:'operator',role:'operator',is_active:true}, viewer={id:'v',username:'viewer',role:'viewer',is_active:true};
  const users=[admin,op,viewer]; let state='idle'; let n=0;
@@ -70,6 +70,28 @@ try {
  check('batch shutdown preserves prior evidence and commits all at once',()=>{const r=w.active();action('tick',{point_id:r.post_items[0].id,checked:true},admin);const old={...r.post_items[0]};const d=createChecklistDraft(r,'shutdown');d.resolutions=d.resolutions.map((p,i)=>({...p,outcome:i===1?'skipped':'checked'}));assert.throws(()=>w.submitChecklist(op,users,state,r.id,'shutdown',d,0.5));assert.equal(r.stage,'shutdown');w.submitChecklist(op,users,state,r.id,'shutdown',d,2);assert.equal(r.final_hours,2);assert.equal(w.engineCounters.find(c=>c.motor==='GEN1').hours,2);assert.equal(w.engineCounters.find(c=>c.motor==='OEM').hours,null);assert.equal(r.stage,'completed');assert.deepEqual(r.post_items[0],old);assert.equal(r.post_items[1].skipped_by,op.id);assert.equal(r.post_items[2].checked_by,op.id);assert.equal(r.closed_at,r.post_items[2].checked_at);assert.equal(w.active(),undefined);});
  check('batch pre-check closes ready in one call and leaves post-check empty',()=>{state='idle';action('create',{setup:{...setup,initial_hours:2}});const r=w.active();const d=createChecklistDraft(r,'preparing');d.resolutions=d.resolutions.map((p,i)=>({...p,outcome:i===0?'skipped':'checked'}));assert(draftMatches(d,r,'preparing'));w.submitChecklist(op,users,state,r.id,'preparing',d);assert.equal(r.stage,'ready');assert.equal(r.pre_items[0].skipped_at,r.pre_completed_at);assert(r.post_items.every(p=>!p.checked_at&&!p.skipped_at));assert.throws(()=>w.submitChecklist(op,users,state,r.id,'preparing',d));});
  check('engine hour correction admin only, blocked during run',()=>{assert.throws(()=>w.correctEngineHours(admin,'GEN1',2,3,'Correction'));action('cancel');assert.throws(()=>w.correctEngineHours(op,'GEN1',2,3,'Correction'));assert.throws(()=>w.correctEngineHours(admin,'GEN1',1,3,'Correction'));w.correctEngineHours(admin,'GEN1',2,3,'Correction');assert.equal(w.engineCounters.find(c=>c.motor==='GEN1').hours,3);assert.equal(w.engineCounters.find(c=>c.motor==='OEM').hours,null);assert.throws(()=>action('create',{setup:{...setup,initial_hours:2}}));});
+ check('decimal input accepts dot and comma and rejects excess precision',()=>{
+   assert.equal(parseEngineHours('12,5'),12.5);assert.equal(parseEngineHours('12.5'),12.5);assert.equal(parseEngineHours('0'),0);
+   for(const v of ['','-1','1.23','1e3','1,2.3','10000000.1'])assert.equal(parseEngineHours(v),null);
+   assert(validTenthHours(0.3));assert(!validTenthHours(0.25));
+ });
+ check('correction during preparation updates baseline, other engine remains editable',()=>{
+   const other=new DemoWorkflow();let bench='idle';const call=(a,d={})=>other.action(op,users,bench,s=>bench=s,a,other.active()?.id??null,d);
+   call('create',{setup});const r=other.active();const old=createChecklistDraft(r,'preparing');
+   other.correctEngineHours(admin,'GEN1',null,2.5,'Mérő korrekció');assert.equal(r.setup.initial_hours,2.5);assert(!draftMatches(old,r,'preparing'));
+   const d=createChecklistDraft(r,'preparing');d.resolutions=d.resolutions.map(p=>({...p,outcome:'checked'}));
+   other.submitChecklist(op,users,bench,r.id,'preparing',d);call('start');
+   assert.throws(()=>other.correctEngineHours(admin,'GEN1',2.5,3,'tiltott'));
+   other.correctEngineHours(admin,'OEM',null,1.2,'Másik blokk');assert.equal(other.engineCounters.find(c=>c.motor==='OEM').hours,1.2);
+   assert.throws(()=>other.correctEngineHours(admin,'OEM',1.2,1.25,'pontatlan'));
+   other.addMotorLog(op,'GEN1',2.5,'replacement','Szelep csere');assert.equal(other.engineCounters.find(c=>c.motor==='GEN1').hours,2.5);
+   assert.equal(other.motorLog[0].description,'Szelep csere');assert.equal(other.motorLog[0].actor_name,op.username);
+   assert.throws(()=>other.addMotorLog(viewer,'GEN1',2.5,'maintenance','Tiltott'));assert.throws(()=>other.addMotorLog(op,'GEN1',2.55,'maintenance','Tiltott'));
+   call('stop',{fault:false});const end=createChecklistDraft(r,'shutdown');end.resolutions=end.resolutions.map(p=>({...p,outcome:'checked'}));
+   assert.throws(()=>other.submitChecklist(op,users,bench,r.id,'shutdown',end,2.55));
+   other.submitChecklist(op,users,bench,r.id,'shutdown',end,2.6);assert.equal(other.motorLog[0].kind,'run_hours');
+   other.manageEngine(admin,'delete','GEN1','');assert(other.motorLog.some(x=>x.motor==='GEN1'&&x.kind==='replacement'));
+ });
  check('engine hours ignore timestamps and use only entered readings',()=>{const r={setup:{initial_hours:10},started_at:'2026-01-01T10:00:00Z',stopped_at:'2026-01-01T10:30:00Z'};assert.equal(recordedEngineHours(r),10);assert.equal(recordedEngineHours({...r,stopped_at:null}),10);assert.equal(recordedEngineHours({...r,final_hours:10.25}),10.25);assert.equal(engineHoursDelta(10,10.25),0.25);assert.equal(engineHoursDelta(10,null),null);assert.equal(engineHoursDelta(10,9),null);assert.equal(engineHoursDelta(10,10),0);});
  check('independent engine registry, archive and permissions',()=>{assert.throws(()=>w.manageEngine(op,'create',null,'Padi motor'));w.manageEngine(admin,'create',null,'Padi motor');w.manageEngine(admin,'create',null,'Autós motor');const pad=w.engineCounters.find(c=>c.name==='Padi motor');const car=w.engineCounters.find(c=>c.name==='Autós motor');assert.notEqual(pad.motor,car.motor);w.correctEngineHours(admin,pad.motor,null,12,'Kezdő érték');assert.equal(car.hours,null);state='idle';action('create',{setup:{...setup,engine_id:pad.motor,initial_hours:12}});assert.equal(w.active().setup.engine_name,'Padi motor');assert.throws(()=>w.manageEngine(admin,'archive',pad.motor,''));action('cancel');w.manageEngine(admin,'archive',pad.motor,'');assert.equal(pad.is_active,false);assert.equal(pad.hours,12);assert.throws(()=>action('create',{setup:{...setup,engine_id:pad.motor,initial_hours:12}}));w.manageEngine(admin,'restore',pad.motor,'');assert.equal(pad.is_active,true);});
  check('hard delete individual motor keeps historical run snapshot',()=>{const car=w.engineCounters.find(c=>c.name==='Autós motor');assert.throws(()=>w.manageEngine(op,'delete',car.motor,''));w.manageEngine(admin,'delete',car.motor,'');assert(!w.engineCounters.some(c=>c.motor===car.motor));assert.throws(()=>action('create',{setup:{...setup,engine_id:car.motor,initial_hours:0}}));assert.equal(first.setup.engine_name,'Korábbi GEN1 motor');});
