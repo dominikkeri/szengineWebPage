@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import szengineMark from './assets/szengine-mark.svg';
 import {
   Activity, AlertTriangle, ArrowRight, CalendarClock, Check, CheckCheck,
@@ -8,7 +8,7 @@ import {
   UsersRound, Wrench, X, Trash2, MessageSquare, ArrowRightLeft, Download, Database, Bell,
 } from 'lucide-react';
 import { Workflow, RunHistory, ChecklistAdmin } from './Workflow';
-import { isOpen, stageName, recordedEngineHours, validTenthHours, parseEngineHours, formatEngineHours, canCorrectEngine, motorLogKinds, motorLogLabels, type MotorLogKind, engineKey, type EngineMotor, type Run } from './lib/workflowTypes';
+import { isOpen, stageName, recordedEngineHours, validTenthHours, parseEngineHours, formatEngineHours, canCorrectEngine, motorLogKinds, motorLogLabels, type MotorLogKind, type MotorLogEntry, engineKey, type EngineMotor, type Run } from './lib/workflowTypes';
 import { backend } from './lib/backend';
 import { PushSettings } from './PushSettings';
 import { disablePush } from './lib/pushNotifications';
@@ -237,6 +237,9 @@ function EngineAdmin({snap,busy,mutate}:{snap:Snapshot;busy:boolean;mutate:(fn:(
 
 function MotorLogCard({snap,user,busy,mutate}:{snap:Snapshot;user:Profile;busy:boolean;mutate:(fn:()=>Promise<unknown>)=>Promise<boolean>}) {
   const [chosen,setChosen]=useState('');
+  const [detail,setDetail]=useState<MotorLogEntry|null>(null);
+  const detailDialog=useRef<HTMLDialogElement>(null);
+  const showDetail=(entry:MotorLogEntry)=>{setDetail(entry);detailDialog.current?.showModal();};
   const available=snap.engineCounters.filter(c=>c.is_active);
   const known=new Map(snap.engineCounters.map(c=>[c.motor,c.name]));
   for(const entry of snap.motorLog)if(!known.has(entry.motor))known.set(entry.motor,entry.engine_name+' (törölt motor)');
@@ -260,7 +263,12 @@ function MotorLogCard({snap,user,busy,mutate}:{snap:Snapshot;user:Profile;busy:b
       {hours.trim()!==''&&candidate===null&&<p className="wf-wide wf-hours-error">Legfeljebb egy tizedesjegyet adj meg.</p>}
       <button className="button primary wf-wide" disabled={busy||candidate===null||!description.trim()}><Plus size={18}/> Motorlog-bejegyzés mentése</button>
     </form>}
-    <div className="motor-log-list">{rows.length?rows.map(e=><div key={e.id} className="motor-log-row"><strong className="motor-log-hours">{formatEngineHours(e.hours)} h</strong><div><strong>{motorLogLabels[e.kind]}</strong><p>{e.description}</p>{e.old_hours!=null&&<small>Előző üzemóra: {formatEngineHours(e.old_hours)} h</small>}<small>{e.actor_name} · {dateString(e.created_at)}</small></div></div>):<p className="muted">Még nincs bejegyzés ehhez a motorhoz.</p>}</div>
+    {rows.length>3&&<p className="motor-log-scroll-hint muted">{rows.length} bejegyzés · A továbbiakért görgess a listában.</p>}
+    {rows.length?<div key={motor} className="motor-log-list" role="region" aria-label="Motorlog bejegyzései" tabIndex={rows.length>3?0:undefined}>{rows.map(e=><button type="button" key={e.id} className="motor-log-row motor-log-entry" onClick={()=>showDetail(e)} aria-label={formatEngineHours(e.hours)+' h – '+motorLogLabels[e.kind]+' – részletek'}><strong className="motor-log-hours">{formatEngineHours(e.hours)} h</strong><div className="motor-log-summary"><strong>{motorLogLabels[e.kind]}</strong><p>{e.description}</p>{e.old_hours!=null&&<small>Előző üzemóra: {formatEngineHours(e.old_hours)} h</small>}<small>{e.actor_name} · {dateString(e.created_at)}</small><span className="motor-log-detail-link">Részletek</span></div></button>)}</div>:<p className="muted">Még nincs bejegyzés ehhez a motorhoz.</p>}
+    <dialog ref={detailDialog} className="motor-log-dialog" aria-label="Motorlog-bejegyzés részletei" onClose={()=>setDetail(null)}>
+      {detail&&<><h3>{motorLogLabels[detail.kind]}</h3><p><strong>{formatEngineHours(detail.hours)} h</strong> · {detail.engine_name}</p><p className="motor-log-full-description">{detail.description}</p>{detail.old_hours!=null&&<p>Előző üzemóra: {formatEngineHours(detail.old_hours)} h</p>}<p className="muted">{detail.actor_name} · {dateString(detail.created_at)}</p></>}
+      <button type="button" className="button secondary" onClick={()=>detailDialog.current?.close()}>Bezárás</button>
+    </dialog>
   </Card>;
 }
 
