@@ -8,7 +8,7 @@ import {
   UsersRound, Wrench, X, Trash2, MessageSquare, ArrowRightLeft, Download, Database, Bell,
 } from 'lucide-react';
 import { Workflow, RunHistory, ChecklistAdmin } from './Workflow';
-import { isOpen, stageName, recordedEngineHours, validEngineHours, engineKey, type EngineMotor, type Run } from './lib/workflowTypes';
+import { isOpen, stageName, recordedEngineHours, validTenthHours, parseEngineHours, formatEngineHours, canCorrectEngine, motorLogKinds, motorLogLabels, type MotorLogKind, engineKey, type EngineMotor, type Run } from './lib/workflowTypes';
 import { backend } from './lib/backend';
 import { PushSettings } from './PushSettings';
 import { disablePush } from './lib/pushNotifications';
@@ -137,25 +137,26 @@ function EngineHoursCard({snap,user,busy,mutate}:{snap:Snapshot;user:Profile;bus
   const [chosen,setChosen]=useState<EngineMotor|null>(null);
   const available=snap.engineCounters.filter(c=>c.is_active);
   const fallback=latest?engineKey(latest.setup):'';
-  const motor=active?engineKey(active.setup):available.some(c=>c.motor===chosen)?chosen!:available.some(c=>c.motor===fallback)?fallback:available[0]?.motor??'';
+  const motor=available.some(c=>c.motor===chosen)?chosen!:active?engineKey(active.setup):available.some(c=>c.motor===fallback)?fallback:available[0]?.motor??'';
   const counter=snap.engineCounters.find(c=>c.motor===motor);
   const stored=counter?.hours??null;
+  const correctionAllowed=canCorrectEngine(motor,active);
   const [input,setInput]=useState('');
   const [reason,setReason]=useState('');
   const [editing,setEditing]=useState(false);
-  useEffect(()=>{setInput(stored==null?'':String(stored));setReason('');setEditing(false);},[motor,stored,active?.id]);
+  useEffect(()=>{setInput(stored==null?'':stored.toFixed(1));setReason('');setEditing(false);},[motor,stored,active?.id]);
   const reading=active&&engineKey(active.setup)===motor?recordedEngineHours(active):null;
   const display=reading??stored;
   const awaiting=active?.stage==='shutdown'&&engineKey(active.setup)===motor;
-  const candidate=input.trim()===''?null:Number(input);
-  const save=async(e:FormEvent)=>{e.preventDefault();if(!counter?.is_active||!validEngineHours(candidate)||!reason.trim()||active)return;const ok=await mutate(()=>backend.correctEngineHours(motor,stored,candidate,reason.trim()));if(ok)setEditing(false);};
+  const candidate=parseEngineHours(input);
+  const save=async(e:FormEvent)=>{e.preventDefault();if(!counter?.is_active||!validTenthHours(candidate)||!reason.trim()||!correctionAllowed)return;const ok=await mutate(()=>backend.correctEngineHours(motor,stored,candidate,reason.trim()));if(ok)setEditing(false);};
   return <Card className="stat-card engine-hours-card">
     <div className="stat-head"><span>MOTOR ÜZEMÓRA</span><div className="stat-icon stat-red"><Clock3 size={20}/></div></div>
-    <div className="engine-hours-select"><label htmlFor="engine-motor-select">Kiválasztott motor</label><select id="engine-motor-select" value={motor} disabled={!!active||!available.length} onChange={e=>setChosen(e.target.value)}>{!motor&&<option value="">Nincs aktív motor</option>}{available.map(c=><option key={c.motor} value={c.motor}>{c.name}</option>)}</select></div>
-    <div className="engine-hours-reading"><span className="engine-hours-caption">ÖSSZESÍTETT ÜZEMÓRA</span><strong className="stat-value">{display===null?'—':display.toLocaleString('hu-HU',{minimumFractionDigits:3,maximumFractionDigits:3})}<span className="engine-hours-unit"> h</span></strong><small>{awaiting?'Záró üzemóra még nincs mentve':display===null?'Nincs megadott üzemóra':active?'Járatás kezdő üzemórája':'Utolsó mentett érték'}</small></div>
+    <div className="engine-hours-select"><label htmlFor="engine-motor-select">Kiválasztott motor</label><select id="engine-motor-select" value={motor} disabled={!available.length} onChange={e=>setChosen(e.target.value)}>{!motor&&<option value="">Nincs aktív motor</option>}{available.map(c=><option key={c.motor} value={c.motor}>{c.name}</option>)}</select></div>
+    <div className="engine-hours-reading"><span className="engine-hours-caption">ÖSSZESÍTETT ÜZEMÓRA</span><strong className="stat-value">{formatEngineHours(display)}<span className="engine-hours-unit"> h</span></strong><small>{awaiting?'Záró üzemóra még nincs mentve':display===null?'Nincs megadott üzemóra':active?'Járatás kezdő üzemórája':'Utolsó mentett érték'}</small></div>
     {counter?.updated_at&&<small>Mentette: {counter.updated_name??'—'} · {dateString(counter.updated_at)}</small>}
-    {user.role==='admin'&&(!editing?<button type="button" className="button secondary engine-hours-edit" disabled={busy||!!active||!counter?.is_active} onClick={()=>setEditing(true)}><Clock3 size={16}/> Üzemóra módosítása</button>:<form className="engine-hours-form" onSubmit={save}><label htmlFor="engine-hours-value">Új üzemóra (h)</label><input id="engine-hours-value" type="number" step="any" min="0" max="10000000" inputMode="decimal" required value={input} onChange={e=>setInput(e.target.value)}/><label htmlFor="engine-hours-reason">Módosítás indoka</label><input id="engine-hours-reason" required maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Pl. számláló korrekció"/><button className="button primary" disabled={busy||!!active||!validEngineHours(candidate)||!reason.trim()} type="submit">Mentés</button><button type="button" className="button secondary" onClick={()=>setEditing(false)}>Mégse</button></form>)}
-    {user.role==='admin'&&active&&<small>A kézi módosítás csak aktív járatáson kívül érhető el.</small>}
+    {user.role==='admin'&&(!editing?<button type="button" className="button secondary engine-hours-edit" disabled={busy||!correctionAllowed||!counter?.is_active} onClick={()=>setEditing(true)}><Clock3 size={16}/> Üzemóra módosítása</button>:<form className="engine-hours-form" onSubmit={save}><label htmlFor="engine-hours-value">Új üzemóra (h)</label><input id="engine-hours-value" type="text" inputMode="decimal" required value={input} onChange={e=>setInput(e.target.value)}/><label htmlFor="engine-hours-reason">Módosítás indoka</label><input id="engine-hours-reason" required maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Pl. számláló korrekció"/><button className="button primary" disabled={busy||!correctionAllowed||!validTenthHours(candidate)||!reason.trim()} type="submit">Mentés</button><button type="button" className="button secondary" onClick={()=>setEditing(false)}>Mégse</button></form>)}
+    {user.role==='admin'&&!correctionAllowed&&<small>Az aktuálisan járatott motor számlálója védett; a többi motor módosítható.</small>}{editing&&input.trim()!==''&&candidate===null&&<small role="alert">Adj meg egy tizedesjegyű értéket, pl. 12,5.</small>}
   </Card>;
 }
 
@@ -209,7 +210,7 @@ function DatabaseAdmin({snap,busy,mutate}:{snap:Snapshot;busy:boolean;mutate:(fn
     <DatabaseUsagePanel revision={usageRevision}/>
     <p className="muted">Exportáld a teljes hibajegy- és járatási előzményt Excel (.xlsx) fájlba, majd külön megerősítéssel töröld a mentett adatokat a Supabase adatbázisból.</p>
     <div className="database-admin-counts"><div><small>Hibajegyek (töröltekkel)</small><strong>{snap.issues.length}</strong></div><div><small>Járatások</small><strong>{snap.workflowRuns.length}</strong></div><div><small>Hibaesemények és kommentek</small><strong>{snap.issueActivity.length}</strong></div></div>
-    <p className="database-admin-note">A törlés a nyitott hibajegyeket is érinti. A felhasználók, sablonok, motorok és aktuális üzemóra-számlálók megmaradnak.</p>
+    <p className="database-admin-note">A törlés a nyitott hibajegyeket is érinti. A felhasználók, sablonok, motorok, aktuális üzemóra-számlálók és a Motorlog megmaradnak.</p>
     <button className="button secondary" type="button" disabled={busy} onClick={()=>void exportHistory()}><Download size={18}/> 1. Excel-mentés letöltése</button>
     {backup&&<div className="database-admin-confirm">
       <strong>Mentés elkészítve · {archiveRecordCount(backup.data)} törölhető rekord</strong>
@@ -230,7 +231,36 @@ function EngineAdmin({snap,busy,mutate}:{snap:Snapshot;busy:boolean;mutate:(fn:(
     <p className="muted">Egyedi motorok hozzáadása és végleges törlése. Minden motor külön üzemóra-számlálót kap; a blokk típusa a járatás setupjában választható.</p>
     <form className="engine-admin-add" onSubmit={submit}><div className="form-field"><label htmlFor="new-engine-name">Motor neve</label><input id="new-engine-name" required maxLength={80} value={name} onChange={e=>setName(e.target.value)} placeholder="Pl. Autós motor, Padi motor"/></div><button className="button primary" type="submit" disabled={busy||active||!name.trim()}><Plus size={18}/> Motor hozzáadása</button></form>
     {active&&<p className="muted">Aktív járatás alatt a motornyilvántartás nem módosítható.</p>}
-    <div className="engine-admin-list">{snap.engineCounters.map(c=><div className="engine-admin-row" key={c.motor}><div><strong>{c.name}</strong><small>{c.hours==null?'Nincs megadott üzemóra':c.hours.toLocaleString('hu-HU',{maximumFractionDigits:6})+' h'}{!c.is_active?' · Korábban archivált':''}</small></div><button type="button" className="button issue-delete-button" disabled={busy||active} onClick={()=>{if(window.confirm(`Végleg törlöd ezt a motort és a jelenlegi számlálóját: ${c.name}? A korábbi járatások és üzemóra-előzmények megmaradnak.`))void mutate(()=>backend.manageEngine('delete',c.motor));}}><Trash2 size={16}/> Törlés</button></div>)}{!snap.engineCounters.length&&<p className="muted">Nincs rögzített motor.</p>}</div>
+    <div className="engine-admin-list">{snap.engineCounters.map(c=><div className="engine-admin-row" key={c.motor}><div><strong>{c.name}</strong><small>{c.hours==null?'Nincs megadott üzemóra':formatEngineHours(c.hours)+' h'}{!c.is_active?' · Korábban archivált':''}</small></div><button type="button" className="button issue-delete-button" disabled={busy||active} onClick={()=>{if(window.confirm(`Végleg törlöd ezt a motort és a jelenlegi számlálóját: ${c.name}? A korábbi járatások és üzemóra-előzmények megmaradnak.`))void mutate(()=>backend.manageEngine('delete',c.motor));}}><Trash2 size={16}/> Törlés</button></div>)}{!snap.engineCounters.length&&<p className="muted">Nincs rögzített motor.</p>}</div>
+  </Card>;
+}
+
+function MotorLogCard({snap,user,busy,mutate}:{snap:Snapshot;user:Profile;busy:boolean;mutate:(fn:()=>Promise<unknown>)=>Promise<boolean>}) {
+  const [chosen,setChosen]=useState('');
+  const available=snap.engineCounters.filter(c=>c.is_active);
+  const known=new Map(snap.engineCounters.map(c=>[c.motor,c.name]));
+  for(const entry of snap.motorLog)if(!known.has(entry.motor))known.set(entry.motor,entry.engine_name+' (törölt motor)');
+  const motor=known.has(chosen)?chosen:available[0]?.motor??known.keys().next().value??'';
+  const c=available.find(x=>x.motor===motor);
+  const [hours,setHours]=useState('');
+  const [kind,setKind]=useState<MotorLogKind>('modification');
+  const [description,setDescription]=useState('');
+  useEffect(()=>{setHours(c?.hours==null?'':c.hours.toFixed(1));setDescription('');},[motor]);
+  const candidate=parseEngineHours(hours);
+  const rows=snap.motorLog.filter(e=>e.motor===motor).sort((a,b)=>b.hours-a.hours||b.created_at.localeCompare(a.created_at));
+  const submit=async(e:FormEvent)=>{e.preventDefault();if(!c||candidate===null||!description.trim()||busy)return;const ok=await mutate(()=>backend.addMotorLog(motor,candidate,kind,description.trim()));if(ok)setDescription('');};
+  return <Card className="motor-log-card"><SectionTitle icon={<Wrench size={20}/>} title="Motorlog"/>
+    <p className="muted">Blokkonkénti módosítások, karbantartások, üzemóra-korrekciók és járatási előzmények. A kézi naplóbejegyzés nem módosítja a számlálót.</p>
+    <div className="form-field"><label htmlFor="motor-log-select">Motor / blokk</label><select id="motor-log-select" value={motor} onChange={e=>setChosen(e.target.value)}>{!motor&&<option value="">Nincs motor</option>}{Array.from(known,([id,name])=><option key={id} value={id}>{name}</option>)}</select></div>
+    {c&&<p>Aktuális mentett üzemóra: <strong>{formatEngineHours(c.hours)} h</strong></p>}
+    {c&&user.role!=='viewer'&&<form className="wf-form motor-log-form" onSubmit={submit}>
+      <label>Üzemóra (h)<input required inputMode="decimal" value={hours} onChange={e=>setHours(e.target.value)} placeholder="12,5"/></label>
+      <label>Esemény típusa<select value={kind} onChange={e=>setKind(e.target.value as MotorLogKind)}>{motorLogKinds.map(k=><option key={k} value={k}>{motorLogLabels[k]}</option>)}</select></label>
+      <label className="wf-wide">Elvégzett munka<textarea required maxLength={4000} rows={3} value={description} onChange={e=>setDescription(e.target.value)} placeholder="Mit módosítottatok a motoron?"/></label>
+      {hours.trim()!==''&&candidate===null&&<p className="wf-wide wf-hours-error">Legfeljebb egy tizedesjegyet adj meg.</p>}
+      <button className="button primary wf-wide" disabled={busy||candidate===null||!description.trim()}><Plus size={18}/> Motorlog-bejegyzés mentése</button>
+    </form>}
+    <div className="motor-log-list">{rows.length?rows.map(e=><div key={e.id} className="motor-log-row"><strong className="motor-log-hours">{formatEngineHours(e.hours)} h</strong><div><strong>{motorLogLabels[e.kind]}</strong><p>{e.description}</p>{e.old_hours!=null&&<small>Előző üzemóra: {formatEngineHours(e.old_hours)} h</small>}<small>{e.actor_name} · {dateString(e.created_at)}</small></div></div>):<p className="muted">Még nincs bejegyzés ehhez a motorhoz.</p>}</div>
   </Card>;
 }
 
@@ -255,6 +285,7 @@ function Dashboard({ snap, user, tick, mutate, navigate, busy }: { snap: Snapsho
       <Card className="stat-card"><div className="stat-head"><span>NYITOTT HIBAJEGYEK</span><div className="stat-icon stat-amber"><AlertTriangle size={20}/></div></div><strong className="stat-value">{openIssues.length.toString().padStart(2, '0')}</strong><small>{openIssues.filter(i => i.priority === 'high').length} magas prioritású · {department && department !== 'leadership' ? `${relevant.length} saját részleg` : 'összes részleg'}</small></Card>
       <EngineHoursCard snap={snap} user={user} busy={busy} mutate={mutate}/>
     </div>
+    <MotorLogCard snap={snap} user={user} busy={busy} mutate={mutate}/>
     <Card className="status-edit-panel">
       {activeRun ? <div className="wf-dashboard-link"><div><strong>Járatás #{activeRun.number} – {stageName[activeRun.stage]}</strong><p className="muted">Az állapot módosítása a járatási folyamatban történik.</p></div><button className="button primary" onClick={()=>navigate('checklists')}>Aktív járatás <ArrowRight size={17}/></button></div> : canEdit ? <div className="status-editor"><div><span className="editor-label">ÁLLAPOT MÓDOSÍTÁSA</span><div className="status-options">{statuses.map(s => <button type="button" key={s} onClick={() => setPendingStatus(s)} aria-pressed={pendingStatus === s} className={`status-option ${pendingStatus === s ? 'chosen' : ''}`}>{statusName[s]}</button>)}</div></div><div className="status-note-wrap"><label htmlFor="state-note">Megjegyzés</label><div className="note-apply"><input id="state-note" maxLength={500} placeholder="Pl. mérésre előkészítve" value={note} onChange={e => setNote(e.target.value)}/><button className="button primary" disabled={busy || (pendingStatus === snap.state.status && note === snap.state.note)} onClick={() => mutate(() => backend.setStatus(pendingStatus, note, user))}>Mentés <Check size={16}/></button></div></div></div> : <div className="read-only-hint"><Eye size={16}/> Megtekintési jogosultság. Állapotmódosításhoz operátori hozzáférés szükséges.</div>}
     </Card>
